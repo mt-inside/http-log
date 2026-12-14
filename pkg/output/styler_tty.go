@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/logrusorgru/aurora/v3"
 
+	"github.com/mt-inside/http-log/pkg/codec"
 	"github.com/mt-inside/http-log/pkg/utils"
 )
 
@@ -419,6 +420,11 @@ func (s TtyStyler) certChain(chain, verificationPath []*x509.Certificate, system
 			// TODO: any of these might also be installed, would be great to print that too if it's true.
 			// The only way I can think of to determine that is to try to validate chain[0:0], chain[0:1] etc until it validates, at which point you know 0<x<n were presented only, n<x<len(chain) were presented and installed, and len(chain)<x<len(verified) were installed only
 			b.Print("PRESENTED ")
+		}
+
+		// Presented chains are just whatever order the certs came in; flag any that aren't actually the issuer of the previous one.
+		if !codec.IssuedBy(certs[i-1], certs[i]) {
+			b.Printf("%s ", s.Fail("NOT ISSUER"))
 		}
 
 		b.Printf("%s", s.CertSummary(certs[i]))
