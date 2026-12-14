@@ -37,7 +37,7 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 		str, tokenErr = e.ExtractToken(r) // Errors if no token found
 		if tokenErr != nil {
 			// Found nothing in the place we looked for a token (that might be a JWT). Keep looking
-			//fmt.Println("No token there")
+			// fmt.Println("No token there")
 			continue
 		}
 
@@ -64,8 +64,8 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 		}
 		if errors.Is(tokenErr, jwt.ErrTokenMalformed) {
 			// It's not a JWT in this location, keep looking in the others
-			//fmt.Println("Token wasn't a JWT")
-			token = nil // Kinda horrible, but we're ok with errors (like expired), so even in the presense of an error we still deref the token. Thus we need to nil the token out (this is checked for later) in the cases the token struct isn't valid
+			// fmt.Println("Token wasn't a JWT")
+			token = nil // Kinda horrible, but we're ok with errors (like expired), so even in the presence of an error we still deref the token. Thus we need to nil the token out (this is checked for later) in the cases the token struct isn't valid
 			continue
 		}
 

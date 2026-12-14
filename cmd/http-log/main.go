@@ -116,7 +116,7 @@ func main() {
 	// * To recap: we only print in
 	//   * main: arg issues etc - print & quit. Bios helps alleviate the tedium of this
 	//   * <intermediate> - no printing. Logging only. Any errors logged (if they mean we've had processing issues, AND we won't print them at the end) or saved, if they're error-typed info (eg your JWT is expired)
-	//   * output: at this point things should be parsed, there should literaly be no errors to check for.
+	//   * output: at this point things should be parsed, there should literally be no errors to check for.
 	// * We only panic when: assumptions are broken (if we ever hit a panic, we add error check & handle logic)
 
 	defaultLogger := zaplog.New()
@@ -234,9 +234,9 @@ func main() {
 		op = output.NewTtyRenderer(s, opts.RendererOpts)
 	case "json":
 		// TODO: verbosity option
-		//l := usvc.GetLogger(false, 0)
-		//b = output.NewLogBios(l)
-		//op = output.NewLogRenderer(l) //FIXME
+		// l := usvc.GetLogger(false, 0)
+		// b = output.NewLogBios(l)
+		// op = output.NewLogRenderer(l) // FIXME
 
 		// for now
 		s := output.NewTtyStyler(aurora.NewAurora(false))
@@ -251,7 +251,7 @@ func main() {
 	srvData := state.NewDaemonData()
 
 	// TODO: mutex status/reply vs passtrhoughURL vs passthroughAuto - no more than 1. If none are set, use the defaults for status & response
-	var actionMux http.Handler = handlers.NewResponseHandler(opts.Status, opts.ResponseFormat)
+	var actionMux = handlers.NewResponseHandler(opts.Status, opts.ResponseFormat)
 	if opts.PassthroughURL != "" || opts.PassthroughAuto {
 		var url *url.URL = nil
 		if opts.PassthroughURL != "" {

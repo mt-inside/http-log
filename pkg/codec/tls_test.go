@@ -156,7 +156,7 @@ func TestGroupChains(t *testing.T) {
 	for _, test := range tests {
 		got := GroupChains(test.input)
 		// Compare by pointer (impostor shares intermediate's CN); render CNs for the failure message
-		if !slices.EqualFunc(got, test.want, func(a, b []*x509.Certificate) bool { return slices.Equal(a, b) }) {
+		if !slices.EqualFunc(got, test.want, slices.Equal) {
 			t.Errorf("%s: want %v, got %v", test.name, cns(test.want), cns(got))
 		}
 	}

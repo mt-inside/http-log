@@ -215,11 +215,12 @@ func (s TtyStyler) TimeOkExpired(t time.Time, start bool) string {
 			return s.Ok(t.Format(timeFmt))
 		}
 	} else {
-		if t.Before(time.Now()) {
+		switch {
+		case t.Before(time.Now()):
 			return s.Fail(t.Format(timeFmt))
-		} else if t.Before(time.Now().Add(240 * time.Hour)) {
+		case t.Before(time.Now().Add(240 * time.Hour)):
 			return s.Warn(t.Format(timeFmt))
-		} else {
+		default:
 			return s.Ok(t.Format(timeFmt))
 		}
 	}

@@ -45,16 +45,16 @@ func (b *IndentingBuilder) Block(s string) {
 /* Whole-line printing */
 
 func (b *IndentingBuilder) Line(s string) {
-	// TODO check for absense of new lines in the string
+	// TODO check for absence of new lines in the string
 	b.Tabs()
 	b.b.WriteString(s)
 	b.NewLine()
 }
 
 func (b *IndentingBuilder) Linef(f string, a ...any) {
-	// TODO check for absense of new lines in the string
+	// TODO check for absence of new lines in the string
 	b.Tabs()
-	b.b.WriteString(fmt.Sprintf(f, a...))
+	fmt.Fprintf(&b.b, f, a...)
 	b.NewLine()
 }
 
@@ -74,7 +74,7 @@ func (b *IndentingBuilder) Print(s string) {
 	b.b.WriteString(s)
 }
 func (b *IndentingBuilder) Printf(f string, a ...any) {
-	b.b.WriteString(fmt.Sprintf(f, a...))
+	fmt.Fprintf(&b.b, f, a...)
 }
 func (b *IndentingBuilder) Println(s string) {
 	b.b.WriteString(s)

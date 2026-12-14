@@ -111,11 +111,12 @@ func Hops(ctx context.Context, r *state.RequestData, s *state.DaemonData) []*sta
 }
 
 func protocolIsTLS(protocol string) bool {
-	if strings.EqualFold(protocol, "http") {
+	switch {
+	case strings.EqualFold(protocol, "http"):
 		return false
-	} else if strings.EqualFold(protocol, "https") {
+	case strings.EqualFold(protocol, "https"):
 		return true
-	} else {
+	default:
 		panic(fmt.Errorf("unknown protocol: %s", protocol))
 	}
 }
@@ -239,7 +240,7 @@ func mergeHops(hopses [][]*state.Hop) []*state.Hop {
 				if i == len(seconadry)-1 {
 					break
 				}
-				i = i + 1
+				i++
 			}
 		}
 	}

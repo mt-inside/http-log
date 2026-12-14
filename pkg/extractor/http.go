@@ -19,7 +19,7 @@ func HttpRequest(r *http.Request, srvData *state.DaemonData, d *state.RequestDat
 	// - if you want to parse the query you'll have to escape it again first, eg url.ParseQuery(url.EscapeQuery(foo))
 	d.HttpPath = r.URL.Path                            // Store the unescaped (ie no %XX) path. FYI EscapedPath is garenteed-valid encoding of the Path, preferred over RawPath which is user-supplied and might not be a valid code
 	d.HttpQuery, _ = url.QueryUnescape(r.URL.RawQuery) // Have to manually ask for this to be unescaped; the only parsing done for us is into a full Vaules structure
-	//b.WarnErr(err) // TODO
+	// b.WarnErr(err) // TODO
 	d.HttpFragment = r.URL.Fragment // Ditto EscapedFragment
 
 	d.HttpHeaders = r.Header // Has a Clone() method but we're only gonna read

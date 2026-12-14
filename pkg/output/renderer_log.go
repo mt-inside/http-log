@@ -122,14 +122,14 @@ func (o LogRenderer) HeadFull(r *http.Request, respCode int) {
 }
 
 // JWTSummary summarises the JWT in the request
-func (o LogRenderer) JWTSummary(tokenErr error, warning bool, start, end *time.Time, ID, subject, issuer string, audience []string) {
+func (o LogRenderer) JWTSummary(tokenErr error, warning bool, start, end *time.Time, id, subject, issuer string, audience []string) {
 	log := o.log.WithName("Auth").WithName("JWT")
 
 	log.Info(
 		"Claims",
 		"start", start.Format(time.RFC3339),
 		"end", end.Format(time.RFC3339),
-		"id", ID,
+		"id", id,
 		"sub", subject,
 		"iss", issuer,
 		"aud", strings.Join(audience, ","),
@@ -138,8 +138,8 @@ func (o LogRenderer) JWTSummary(tokenErr error, warning bool, start, end *time.T
 }
 
 // JWTFull prints detailed information about the JWT in the request
-func (o LogRenderer) JWTFull(tokenErr error, warning bool, start, end *time.Time, ID, subject, issuer string, audience []string, sigAlgo, hashAlgo string) {
-	o.JWTSummary(tokenErr, warning, start, end, ID, subject, issuer, audience)
+func (o LogRenderer) JWTFull(tokenErr error, warning bool, start, end *time.Time, id, subject, issuer string, audience []string, sigAlgo, hashAlgo string) {
+	o.JWTSummary(tokenErr, warning, start, end, id, subject, issuer, audience)
 
 	log := o.log.WithName("Auth").WithName("JWT")
 

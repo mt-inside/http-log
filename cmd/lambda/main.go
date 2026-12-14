@@ -52,7 +52,7 @@ func handleRequest(
 	body any,
 	err error, // TODO what happens if we set this?
 ) {
-	//return handleDump(ctx, input)
+	// return handleDump(ctx, input)
 	// TODO on the Renderers
 	fmt.Printf("%s %s running under %s in %s\n", os.Getenv("AWS_LAMBDA_FUNCTION_NAME"), os.Getenv("AWS_LAMBDA_FUNCTION_VERSION"), os.Getenv("AWS_EXECUTION_ENV"), os.Getenv("AWS_REGION"))
 
@@ -135,7 +135,7 @@ func logAPIGw(
 ) {
 	/* wot u see: TODO make MD table
 	* direct - context looks ok, input empty map
-	* api-gw test - input[headers] is nil (not non-existant, not empty map)
+	* api-gw test - input[headers] is nil (not non-existent, not empty map)
 	* - only if no headers supplied - can give a lot of params in the test console, this documents the minimum
 	* api-gw real client
 	 */
@@ -146,7 +146,7 @@ func logAPIGw(
 	protocol := requestContext["protocol"].(string)
 	method := requestContext["httpMethod"].(string)
 
-	/* api-gw indicates that no headers were supplied with an existant key which maps to null.
+	/* api-gw indicates that no headers were supplied with an existent key which maps to null.
 	* This is awful, so we replace that with a sentinel object */
 	var headers map[string]any
 	if input["headers"] != nil {

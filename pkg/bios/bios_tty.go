@@ -72,7 +72,7 @@ func (b TtyBios) CheckPrintErr(err error) bool {
 func (b TtyBios) Unwrap(err error) {
 	if err != nil {
 		b.PrintErr(err.Error())
-		//panic(errors.New("backtrace"))
+		// panic(errors.New("backtrace"))
 		os.Exit(1)
 	}
 }

@@ -217,7 +217,7 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 		return true, err, token, nil
 	}
 	oidcClient := &http.Client{}
-	oidcDiscoRequest, err := http.NewRequestWithContext(ctx, "GET", oidcDiscoURI, nil)
+	oidcDiscoRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDiscoURI, nil)
 	if err != nil {
 		log.Error("can't construct HTTP request for OIDC Discovery Document", err)
 		return true, err, token, nil
@@ -233,7 +233,7 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 	defer oidcDiscoResp.Body.Close()
 	log.Info("Fetched OIDC Discovery Document", "status", oidcDiscoResp.Status)
 
-	if !(oidcDiscoResp.StatusCode >= 200 && oidcDiscoResp.StatusCode < 400) {
+	if oidcDiscoResp.StatusCode < 200 || oidcDiscoResp.StatusCode >= 400 {
 		err = fmt.Errorf("HTTP status: %s", oidcDiscoResp.Status)
 		log.Error("can't fetch OIDC Discovery Document", err)
 		return true, err, token, nil
@@ -248,13 +248,13 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 	d.AuthOIDCDiscoSupportedClaims = utils.MapAnyToString(oidcDisco["claims_supported"].([]any))
 	d.AuthOIDCDiscoSupportedSigs = utils.MapAnyToString(oidcDisco["id_token_signing_alg_values_supported"].([]any))
 
-	//pretty.Println(oidcDisco)
+	// pretty.Println(oidcDisco)
 
 	// ===
 	// Userinfo
 	// ===
 
-	oidcUserinfoRequest, err := http.NewRequestWithContext(ctx, "GET", oidcDisco["userinfo_endpoint"].(string), nil)
+	oidcUserinfoRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco["userinfo_endpoint"].(string), nil)
 	if err != nil {
 		log.Error("can't construct HTTP request for OIDC Userinfo", err)
 		return true, err, token, nil
@@ -287,7 +287,7 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 	// Public Keys
 	// ===
 
-	oidcJWKSRequest, err := http.NewRequestWithContext(ctx, "GET", oidcDisco["jwks_uri"].(string), nil)
+	oidcJWKSRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco["jwks_uri"].(string), nil)
 	if err != nil {
 		log.Error("can't construct HTTP request for OIDC JWKS", err)
 		return true, err, token, nil

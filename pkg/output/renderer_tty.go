@@ -294,7 +294,7 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 	if len(d.HttpQuery) > 0 {
 		fmt.Println("Query")
 		queries, _ := url.ParseQuery(url.QueryEscape(d.HttpQuery))
-		//o.b.CheckWarn(err) TODO: this should be in the same place as extractOIDC etc, currently logmiddle
+		// o.b.CheckWarn(err) TODO: this should be in the same place as extractOIDC etc, currently logmiddle
 		for k, vs := range queries {
 			fmt.Printf("\t%s = %v\n", o.s.Addr(k), o.s.Noun(strings.Join(vs, ",")))
 		}

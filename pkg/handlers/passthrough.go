@@ -84,7 +84,7 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		/* Auto-passthrough mode */
 		if r.URL.Host != "" { // HTTP request line has a host in it (not looking at Host header)
 			/* We're being used as a proper proxy */
-			if r.Method != "CONNECT" {
+			if r.Method != http.MethodConnect {
 				/* Proxying to HTTP, works ok */
 				/* HTTP_PROXY set; Req URL http://... */
 			} else {

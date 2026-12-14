@@ -26,12 +26,9 @@ func NetConn(c net.Conn, requestNo uint64, d *state.RequestData) {
 	d.TransportRemoteAddress = c.RemoteAddr()
 	d.TransportLocalAddress = c.LocalAddr()
 
-	switch typedC := c.(type) {
-	case *proxyproto.Conn:
-		if typedC.ProxyHeader() != nil {
-			// TODO: save in hops too
-			d.TransportProxyProtocol = true
-			d.TransportProxyProtocolVersion = typedC.ProxyHeader().Version
-		}
+	if typedC, ok := c.(*proxyproto.Conn); ok && typedC.ProxyHeader() != nil {
+		// TODO: save in hops too
+		d.TransportProxyProtocol = true
+		d.TransportProxyProtocolVersion = typedC.ProxyHeader().Version
 	}
 }

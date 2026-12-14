@@ -101,7 +101,7 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 
 		keyBytes, _ := x509.MarshalECPrivateKey(key)
 		err = pem.Encode(keyPem, &pem.Block{
-			Type:  "ECDSA PRIVATE KEY", // TODO: this is "EC PRIVATE KEY" i belive. Should prolly use pkcs8 anyway
+			Type:  "ECDSA PRIVATE KEY", // TODO: this is "EC PRIVATE KEY" i believe. Should prolly use pkcs8 anyway
 			Bytes: keyBytes,
 		})
 		if err != nil {
@@ -164,7 +164,7 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 
 	pair, err := tls.X509KeyPair(certPem.Bytes(), keyPem.Bytes())
 
-	// append parent and its ancestory chain
+	// append parent and its ancestry chain
 	if parent != nil {
 		pair.Certificate = append(pair.Certificate, parent.Certificate...)
 	}
