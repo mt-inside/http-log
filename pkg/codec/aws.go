@@ -3,7 +3,7 @@ package codec
 import "encoding/json"
 
 // AwsAPIGwRequest is the envelope struct for requests from AWS API Gateway
-type AwsAPIGwRequest map[string]interface{}
+type AwsAPIGwRequest map[string]any
 
 // AwsAPIGwResponse is the envelope struct for responses to AWS API Gateway
 type AwsAPIGwResponse struct {
@@ -14,7 +14,7 @@ type AwsAPIGwResponse struct {
 }
 
 // AwsAPIGwWrap wraps a response map and status code in the AWS API Gateway response envelope
-func AwsAPIGwWrap(respCode int, body interface{}) AwsAPIGwResponse {
+func AwsAPIGwWrap(respCode int, body any) AwsAPIGwResponse {
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
 		panic(err)

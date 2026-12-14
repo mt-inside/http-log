@@ -239,7 +239,7 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 		return true, err, token, nil
 	}
 
-	oidcDisco := map[string]interface{}{} // TODO type this
+	oidcDisco := map[string]any{} // TODO type this
 	err = json.NewDecoder(oidcDiscoResp.Body).Decode(&oidcDisco)
 	if err != nil {
 		log.Error("can't decode OIDC Discovery Docment", err)
@@ -325,7 +325,7 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 	token, err = parser.ParseWithClaims(
 		idToken,
 		&jwt.MapClaims{},
-		func(token *jwt.Token) (interface{}, error) {
+		func(token *jwt.Token) (any, error) {
 			kid := token.Header["kid"].(string)
 			jwksKey, ok := pubKeys[kid]
 			log.Info("Validaing JWT with JWKS key", "key_id", kid, "key_exists", ok)

@@ -18,7 +18,7 @@ func ParsePublicKey(key []byte) (crypto.PublicKey, error) {
 		return nil, errors.New("file does not contain PEM-encoded data")
 	}
 
-	var parsedKey interface{}
+	var parsedKey any
 	if parsedKey, err = x509.ParsePKIXPublicKey(block.Bytes); err != nil {
 		if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
 			parsedKey = cert.PublicKey

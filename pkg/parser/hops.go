@@ -124,8 +124,8 @@ func parseForwaded(forwaded string) *state.Hop {
 	h := &state.Hop{}
 
 	// Forwaded: by=<incoming interface>;for=<caller>;host=<host it was looking for>;proto=<http|https>,...
-	fields := strings.Split(forwaded, ";")
-	for _, field := range fields {
+	fields := strings.SplitSeq(forwaded, ";")
+	for field := range fields {
 		pivot := strings.IndexRune(field, '=')
 		key := field[:pivot]
 		value := field[pivot+1:]

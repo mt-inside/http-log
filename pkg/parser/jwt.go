@@ -49,7 +49,7 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 			token, tokenErr = parser.ParseWithClaims(
 				str,
 				&jwt.MapClaims{},
-				func(token *jwt.Token) (interface{}, error) { return validateKey, nil },
+				func(token *jwt.Token) (any, error) { return validateKey, nil },
 			)
 		} else {
 			// We have no key to verify the signature, so we have to use this function (keyFunc can't be nil in the others).

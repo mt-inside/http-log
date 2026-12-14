@@ -34,8 +34,8 @@ func (b *IndentingBuilder) Block(s string) {
 	}
 
 	s = strings.TrimSuffix(s, "\n")
-	lines := strings.Split(s, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(s, "\n")
+	for line := range lines {
 		b.Tabs()
 		b.b.WriteString(line)
 		b.NewLine()

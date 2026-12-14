@@ -16,7 +16,7 @@ func HeaderRepeatedOrCommaSeparated(headers http.Header, key string) []string {
 	return hs
 }
 
-func HeaderFromMap(headers map[string]interface{}, key string) (value string) {
+func HeaderFromMap(headers map[string]any, key string) (value string) {
 	value = ""
 	if h, ok := headers[http.CanonicalHeaderKey(key)]; ok { // TODO we canonicalise the header key, but I don't think they're canonicalised in this map
 		value = h.(string)

@@ -47,9 +47,9 @@ func main() {
 
 func handleRequest(
 	ctx context.Context,
-	input map[string]interface{},
+	input map[string]any,
 ) (
-	body interface{},
+	body any,
 	err error, // TODO what happens if we set this?
 ) {
 	//return handleDump(ctx, input)
@@ -81,9 +81,9 @@ func handleRequest(
 // Dump mode. Can only be called by invoke api, as it doesn't reply with the envelope for eg api-gw
 func dump(
 	ctx context.Context,
-	input map[string]interface{},
+	input map[string]any,
 ) (
-	body interface{},
+	body any,
 	err error,
 ) {
 	spew.Dump(ctx)
@@ -95,9 +95,9 @@ func dump(
 func logRaw(
 	op renderer,
 	ctx *lambdacontext.LambdaContext,
-	input map[string]interface{},
+	input map[string]any,
 ) (
-	interface{},
+	any,
 	error,
 ) {
 
@@ -130,7 +130,7 @@ func logAPIGw(
 	lc *lambdacontext.LambdaContext,
 	input codec.AwsAPIGwRequest,
 ) (
-	interface{},
+	any,
 	error,
 ) {
 	/* wot u see: TODO make MD table
@@ -142,17 +142,17 @@ func logAPIGw(
 
 	path := input["path"].(string)
 
-	requestContext := input["requestContext"].(map[string]interface{})
+	requestContext := input["requestContext"].(map[string]any)
 	protocol := requestContext["protocol"].(string)
 	method := requestContext["httpMethod"].(string)
 
 	/* api-gw indicates that no headers were supplied with an existant key which maps to null.
 	* This is awful, so we replace that with a sentinel object */
-	var headers map[string]interface{}
+	var headers map[string]any
 	if input["headers"] != nil {
-		headers = input["headers"].(map[string]interface{})
+		headers = input["headers"].(map[string]any)
 	} else {
-		headers = map[string]interface{}{}
+		headers = map[string]any{}
 	}
 	/* There's also mutliValueHeaders, but their "last" values are all present in headers */
 
@@ -172,12 +172,12 @@ func logAPIGw(
 
 	/* Print cert info */
 
-	if identity, ok := requestContext["identity"].(map[string]interface{}); ok {
+	if identity, ok := requestContext["identity"].(map[string]any); ok {
 		/* Print remote info TODO method on op, called by the accept() hook */
 
 		fmt.Println("Connection from: ", identity["sourceIp"].(string))
 
-		if clientCert, ok := identity["clientCert"].(map[string]interface{}); ok {
+		if clientCert, ok := identity["clientCert"].(map[string]any); ok {
 			// TODO: move to op func
 			fmt.Println(clientCert["subjectDN"].(string))
 			fmt.Println(clientCert["issuerDN"].(string))
