@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/tls"
 	"crypto/x509"
@@ -74,6 +75,61 @@ func ParseCertificates(bytes []byte) ([]*x509.Certificate, error) {
 	}
 
 	return certs, nil
+}
+
+// IssuedBy reports whether child was signed by parent: child's issuer name matches parent's subject, and parent's key verifies child's signature.
+// CA basic constraints, key usage, and validity periods are deliberately not checked; this establishes the relationship, not that the chain is valid.
+func IssuedBy(child, parent *x509.Certificate) bool {
+	if child == parent || !bytes.Equal(child.RawIssuer, parent.RawSubject) {
+		return false
+	}
+	return parent.CheckSignature(child.SignatureAlgorithm, child.RawTBSCertificate, child.Signature) == nil
+}
+
+// GroupChains groups an unordered bag of certs (eg the contents of a PEM bundle) into leaf-first chains.
+// A leaf is any cert that didn't issue another cert in the set; each chain is walked up from its leaf via IssuedBy.
+// Intermediates shared by several leaves appear in each of their chains. Chains are returned in input order of their leaves.
+// If every cert issued another (ie they form a cycle, eg cross-signed CAs), the input is returned as a single chain, in input order.
+func GroupChains(certs []*x509.Certificate) [][]*x509.Certificate {
+	isIssuer := make(map[*x509.Certificate]bool)
+	for _, child := range certs {
+		for _, parent := range certs {
+			if IssuedBy(child, parent) {
+				isIssuer[parent] = true
+			}
+		}
+	}
+
+	var chains [][]*x509.Certificate
+	for _, leaf := range certs {
+		if isIssuer[leaf] {
+			continue
+		}
+		chain := []*x509.Certificate{leaf}
+		seen := map[*x509.Certificate]bool{leaf: true}
+		for cur := leaf; ; {
+			var next *x509.Certificate
+			for _, cand := range certs {
+				if !seen[cand] && IssuedBy(cur, cand) {
+					next = cand
+					break
+				}
+			}
+			if next == nil {
+				break
+			}
+			chain = append(chain, next)
+			seen[next] = true
+			cur = next
+		}
+		chains = append(chains, chain)
+	}
+
+	if len(chains) == 0 && len(certs) != 0 {
+		chains = append(chains, certs)
+	}
+
+	return chains
 }
 
 func HeadFromCertificate(cert *tls.Certificate) *x509.Certificate {
