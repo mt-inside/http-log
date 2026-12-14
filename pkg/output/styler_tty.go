@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -410,15 +411,15 @@ func (s TtyStyler) certChain(chain, verificationPath []*x509.Certificate, system
 		b.Tabs()
 		b.Printf("%d: ", i)
 
-		if verificationPath != nil && i >= len(chain) {
+		// Decided by membership rather than position: the presented chain can contain extra or misordered certs, which Verify() skips, so the verification path's indices don't line up with it.
+		// TODO: a presented cert might also be installed/provided; would be great to print that too if it's true.
+		if verificationPath != nil && !slices.ContainsFunc(chain, certs[i].Equal) {
 			if systemRoots {
 				b.Print("INSTALLED ")
 			} else {
 				b.Print("PROVIDED ")
 			}
 		} else {
-			// TODO: any of these might also be installed, would be great to print that too if it's true.
-			// The only way I can think of to determine that is to try to validate chain[0:0], chain[0:1] etc until it validates, at which point you know 0<x<n were presented only, n<x<len(chain) were presented and installed, and len(chain)<x<len(verified) were installed only
 			b.Print("PRESENTED ")
 		}
 
