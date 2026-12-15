@@ -17,7 +17,6 @@ import (
 
 	"github.com/mt-inside/http-log/internal/build"
 	"github.com/mt-inside/http-log/pkg/state"
-	"github.com/mt-inside/http-log/pkg/utils"
 )
 
 // Recall:
@@ -239,55 +238,69 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 		return true, err, token, tokenErr
 	}
 
-	oidcDisco := map[string]any{} // TODO type this
+	// https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+	// A field of the wrong type is a decode error; missing ones are left empty
+	var oidcDisco struct {
+		JwksURI                          string   `json:"jwks_uri"`                              // Required
+		IdTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported"` // Required
+		UserinfoEndpoint                 string   `json:"userinfo_endpoint"`                     // Recommended
+		ClaimsSupported                  []string `json:"claims_supported"`                      // Recommended
+	}
 	err = json.NewDecoder(oidcDiscoResp.Body).Decode(&oidcDisco)
 	if err != nil {
 		log.Error("can't decode OIDC Discovery Docment", err)
 		return true, err, token, tokenErr
 	}
-	d.AuthOIDCDiscoSupportedClaims = utils.MapAnyToString(oidcDisco["claims_supported"].([]any))
-	d.AuthOIDCDiscoSupportedSigs = utils.MapAnyToString(oidcDisco["id_token_signing_alg_values_supported"].([]any))
-
-	// pretty.Println(oidcDisco)
+	d.AuthOIDCDiscoSupportedClaims = oidcDisco.ClaimsSupported
+	d.AuthOIDCDiscoSupportedSigs = oidcDisco.IdTokenSigningAlgValuesSupported
 
 	// ===
 	// Userinfo
 	// ===
 
-	oidcUserinfoRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco["userinfo_endpoint"].(string), nil)
-	if err != nil {
-		log.Error("can't construct HTTP request for OIDC Userinfo", err)
-		return true, err, token, tokenErr
-	}
-	// TODO factor out with above
-	oidcUserinfoRequest.Header.Set("User-Agent", build.NameAndVersion())
-	oidcUserinfoRequest.Header.Set("Authorization", "Bearer "+accessToken)
-	log.Info("Fetching OIDC Userinfo", "url", oidcUserinfoRequest.URL)
-	oidcUserinfoResp, err := oidcClient.Do(oidcUserinfoRequest)
-	if err != nil {
-		log.Error("can't fetch OIDC Userinfo", err)
-		return true, err, token, tokenErr
-	}
-	defer oidcUserinfoResp.Body.Close()
-	log.Info("Fetched OIDC Userinfo", "status", oidcUserinfoResp.Status)
-
-	if oidcUserinfoResp.StatusCode >= 200 && oidcUserinfoResp.StatusCode < 400 {
-		// TODO: deal with other possible userinfo type: JWT (indicated in mime), nested JWT (detected how?)
-		oidcUserinfo := map[string]any{}
-		err = json.NewDecoder(oidcUserinfoResp.Body).Decode(&oidcUserinfo)
+	if oidcDisco.UserinfoEndpoint == "" {
+		log.Info("OIDC Discovery Document has no userinfo_endpoint; not fetching Userinfo")
+	} else {
+		oidcUserinfoRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco.UserinfoEndpoint, nil)
 		if err != nil {
-			log.Error("can't decode OIDC Userinfo", err)
+			log.Error("can't construct HTTP request for OIDC Userinfo", err)
 			return true, err, token, tokenErr
 		}
+		// TODO factor out with above
+		oidcUserinfoRequest.Header.Set("User-Agent", build.NameAndVersion())
+		oidcUserinfoRequest.Header.Set("Authorization", "Bearer "+accessToken)
+		log.Info("Fetching OIDC Userinfo", "url", oidcUserinfoRequest.URL)
+		oidcUserinfoResp, err := oidcClient.Do(oidcUserinfoRequest)
+		if err != nil {
+			log.Error("can't fetch OIDC Userinfo", err)
+			return true, err, token, tokenErr
+		}
+		defer oidcUserinfoResp.Body.Close()
+		log.Info("Fetched OIDC Userinfo", "status", oidcUserinfoResp.Status)
 
-		d.AuthOIDCUserinfo = oidcUserinfo
+		if oidcUserinfoResp.StatusCode >= 200 && oidcUserinfoResp.StatusCode < 400 {
+			// TODO: deal with other possible userinfo type: JWT (indicated in mime), nested JWT (detected how?)
+			oidcUserinfo := map[string]any{}
+			err = json.NewDecoder(oidcUserinfoResp.Body).Decode(&oidcUserinfo)
+			if err != nil {
+				log.Error("can't decode OIDC Userinfo", err)
+				return true, err, token, tokenErr
+			}
+
+			d.AuthOIDCUserinfo = oidcUserinfo
+		}
 	}
 
 	// ===
 	// Public Keys
 	// ===
 
-	oidcJWKSRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco["jwks_uri"].(string), nil)
+	if oidcDisco.JwksURI == "" {
+		err = errors.New("OIDC Discovery Document has no jwks_uri")
+		log.Error("can't fetch OIDC JWKS", err)
+		return true, err, token, tokenErr
+	}
+	oidcJWKSRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, oidcDisco.JwksURI, nil)
 	if err != nil {
 		log.Error("can't construct HTTP request for OIDC JWKS", err)
 		return true, err, token, tokenErr
@@ -326,9 +339,19 @@ func OIDCInfo(ctx context.Context, d *state.RequestData) (found bool, err error,
 		idToken,
 		&jwt.MapClaims{},
 		func(token *jwt.Token) (any, error) {
-			kid := token.Header["kid"].(string)
+			kid, _ := token.Header["kid"].(string)
+			if kid == "" {
+				// kid is optional if there's only one key
+				if len(pubKeys) == 1 {
+					for _, k := range pubKeys {
+						log.Info("Validating JWT with only JWKS key; JWT has no kid")
+						return k, nil
+					}
+				}
+				return nil, fmt.Errorf("JWT has no kid, and JWKS key bundle has %d keys", len(pubKeys))
+			}
 			jwksKey, ok := pubKeys[kid]
-			log.Info("Validaing JWT with JWKS key", "key_id", kid, "key_exists", ok)
+			log.Info("Validating JWT with JWKS key", "key_id", kid, "key_exists", ok)
 			if !ok {
 				return nil, fmt.Errorf("have JWKS key bundle but it doesn't contain JWT's kid %s", kid)
 			}
