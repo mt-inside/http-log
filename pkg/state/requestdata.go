@@ -78,3 +78,12 @@ func NewRequestData() *RequestData {
 		HttpCookies: map[string]*http.Cookie{},
 	}
 }
+
+// ForRequest makes the RequestData for one request on this connection.
+// The receiver should be the connection's RequestData, which only has the transport and TLS fields set (they're only written before the first request, so they're safe to share).
+// A connection can carry several requests: in sequence with keep-alive, or concurrently with h2.
+func (d *RequestData) ForRequest() *RequestData {
+	r := *d
+	r.HttpCookies = map[string]*http.Cookie{}
+	return &r
+}

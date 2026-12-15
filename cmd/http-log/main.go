@@ -37,6 +37,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
@@ -370,8 +371,17 @@ func main() {
 		// TODO: gRPC admin port, serving at least gRPC health proto
 	}()
 
+	// Called concurrently: by each request, and for connections that close without making one
+	var outputMu sync.Mutex
+	output := func(srvData *state.DaemonData, reqData *state.RequestData, respData *state.ResponseData) {
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		op.Output(srvData, reqData, respData)
+	}
+
 	loggingMux := handlers.NewLogMiddle(
 		actionMux,
+		output,
 	)
 
 	lis, err := net.Listen("tcp", opts.ListenAddr)
@@ -411,8 +421,8 @@ func main() {
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			// TODO: ctx has a bunch of info under context-key "http-server"
 
+			// Connection-level: LogMiddle makes a copy for each request on this connection
 			reqData := state.NewRequestData()
-			respData := state.NewResponseData()
 
 			requestNo++ // ConnContext is only called from Serve()'s accept loop, so this is single-threaded
 			metricRequests.Set(float64(requestNo))
@@ -423,7 +433,7 @@ func main() {
 			extractor.NetConn(c, requestNo, reqData)
 
 			ctx = ctxt.ReqDataToContext(ctx, reqData)
-			ctx = ctxt.RespDataToContext(ctx, respData)
+			ctx = ctxt.ConnRequestsToContext(ctx, &atomic.Uint64{})
 
 			toHackStore(c, ctx)
 
@@ -436,49 +446,17 @@ func main() {
 
 			log.Info("Connection state change", "state", cs)
 
-			// FIXME: h2, Envoy(h1), etc hold connections open, so we prolly need to hook IDLE to print
-			// - indeed, print-cert-repeating over h2 just has the conn go active,idle,active,etc. All seem like the same reqNo. Never get printed
-			// need to detect conn re-use somehow, and bump reqNo (and make new structs etc) on transition to active (but re-use the tcp info from the conn going to new omg)
-			// - but it goes idle >1 time. When? Seen: h2c's h2 upgrade (PRI or h1:Upgrade); TLS handshake
-			// when this is fixed, can put istio-demo back to h2 (appProto http2, h2UpgradePolicy)
-			// Sketch solution:
-			// - fact: we print on conn close (ie at the transport layer) so we catch all requests, even if they don't make it very far
-			// - print at the end of the http handler (think we used to do this). This will catch a lot of cases, including http error-codes
-			// - also print on conn_closed, to catch things that have error'd before http handler got to see them (eg TLS handshake).
-			//   - thesis is that everything that didn't make it to the http handler is enough of an error to cause the connection to be closed (cause it's tcp and below, and that only happens once per conn, so without it there can be no conn)
-			//   - in the conn_close handler, check the connection number and ignore it if we've already printed it
-			// - as a backstop, set idle timeout waay shorter (rather than running the timer ourself) - need to check if that actually works, or if h2 keepalives reset it
-			//   - can't be too short, else we'll time out slow clients
-			// Sketch arch:
-			// - have a connection_manager class (owns hackStore)
-			// - gets all the conn state change events, plus calls from eg http handler saying done
-			//   - make these done(stage String) (eg done("http")), err(stage) eg err("tls")
-			// - just log the events, and print the connection table for now, to see what's going on
-			// - this is actually a RequestManager
-			//   - we naievly assumed that a request ending is signaled by a connection ending
-			//   - track connections, and requests, and assign reqs to conns
-			//   - conn closing closes all the requests under it
-			//   - req_new is gonna be like the tls hi handler, or http handler for non-tls?
-			//   - req_err is gonna be... all error handling paths?
-			//   - req_done is gonna be end of the http handler? which one? log middle? whatever's given to stdlib. Think can just add to log_moddle, or might wanna wrap again
-			//     - how catch all errors in an http handler?
+			// Requests are printed by LogMiddle, when they finish. A connection can carry several (keep-alive, h2), or none, eg if the TLS handshake fails, or the client connects and hangs up.
 			if cs == http.StateClosed {
-				srvData := ctxt.SrvDataFromContext(ctx)
-				reqData := ctxt.ReqDataFromContext(ctx)
-				respData := ctxt.RespDataFromContext(ctx)
-				op.Output(srvData, reqData, respData)
+				if ctxt.ConnRequestsFromContext(ctx).Load() == 0 {
+					// Print what we know about the connection
+					output(ctxt.SrvDataFromContext(ctx), ctxt.ReqDataFromContext(ctx), state.NewResponseData())
+				}
 
 				hackStoreMu.Lock()
 				delete(hackStore, c.RemoteAddr())
 				hackStoreMu.Unlock()
 				log.Debug("Connection closed; removing entry from hackStore", "remoteAddr", c.RemoteAddr())
-			}
-			// FIXME: for now we over-print, better than under-printing
-			if cs == http.StateIdle {
-				srvData := ctxt.SrvDataFromContext(ctx)
-				reqData := ctxt.ReqDataFromContext(ctx)
-				respData := ctxt.RespDataFromContext(ctx)
-				op.Output(srvData, reqData, respData)
 			}
 		},
 	}

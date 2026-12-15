@@ -74,6 +74,11 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 		}
 	}
 
+	// The connection didn't get as far as an HTTP request, eg the TLS handshake failed
+	if reqData.HttpRequestTime.IsZero() {
+		return
+	}
+
 	if o.opOpts.HeadFull {
 		o.HeadFull(reqData)
 	} else if o.opOpts.HeadSummary {

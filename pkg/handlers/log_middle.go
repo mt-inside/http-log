@@ -13,17 +13,24 @@ import (
 	"github.com/mt-inside/http-log/pkg/enricher"
 	"github.com/mt-inside/http-log/pkg/extractor"
 	"github.com/mt-inside/http-log/pkg/parser"
+	"github.com/mt-inside/http-log/pkg/state"
 )
 
+// OutputFunc prints everything we know about a request. It must be safe to call concurrently
+type OutputFunc func(srvData *state.DaemonData, reqData *state.RequestData, respData *state.ResponseData)
+
 type LogMiddle struct {
-	next http.Handler
+	next   http.Handler
+	output OutputFunc
 }
 
 func NewLogMiddle(
 	next http.Handler,
+	output OutputFunc,
 ) http.Handler {
 	return &LogMiddle{
 		next,
+		output,
 	}
 }
 
@@ -35,7 +42,14 @@ func (lm LogMiddle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log.Debug("LogMiddle::ServeHTTP()")
 
 	srvData := ctxt.SrvDataFromContext(ctx)
-	reqData := ctxt.ReqDataFromContext(ctx)
+
+	// The context has the connection's data; make this request's own
+	ctxt.ConnRequestsFromContext(ctx).Add(1) // Tells ConnState(closed) that this connection's been printed by a request
+	reqData := ctxt.ReqDataFromContext(ctx).ForRequest()
+	respData := state.NewResponseData()
+	ctx = ctxt.ReqDataToContext(ctx, reqData)
+	ctx = ctxt.RespDataToContext(ctx, respData)
+	r = r.WithContext(ctx)
 
 	/* Record request info */
 
@@ -68,7 +82,7 @@ func (lm LogMiddle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	/* Print */
 
-	// Printing is done when ConnState(closed)
+	lm.output(srvData, reqData, respData)
 
 	/* Done */
 }
