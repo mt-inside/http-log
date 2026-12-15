@@ -72,9 +72,13 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 			return nil, err
 		}
 
+		keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return nil, err
+		}
 		err = pem.Encode(keyPem, &pem.Block{
-			Type:  "RSA PRIVATE KEY",
-			Bytes: x509.MarshalPKCS1PrivateKey(key), // TODO: pkcs8 prolly better, remove the RSA from the pem block when you do it
+			Type:  "PRIVATE KEY",
+			Bytes: keyBytes,
 		})
 		if err != nil {
 			return nil, err
@@ -99,9 +103,12 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 			return nil, err
 		}
 
-		keyBytes, _ := x509.MarshalECPrivateKey(key)
+		keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return nil, err
+		}
 		err = pem.Encode(keyPem, &pem.Block{
-			Type:  "ECDSA PRIVATE KEY", // TODO: this is "EC PRIVATE KEY" i believe. Should prolly use pkcs8 anyway
+			Type:  "PRIVATE KEY",
 			Bytes: keyBytes,
 		})
 		if err != nil {
@@ -127,7 +134,10 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 			return nil, err
 		}
 
-		keyBytes, _ := x509.MarshalPKCS8PrivateKey(key)
+		keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return nil, err
+		}
 		err = pem.Encode(keyPem, &pem.Block{
 			Type:  "PRIVATE KEY",
 			Bytes: keyBytes,
