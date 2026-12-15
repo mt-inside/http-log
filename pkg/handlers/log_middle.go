@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"time"
@@ -42,6 +43,8 @@ func (lm LogMiddle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// TODO: h2c upgraded requests (eg from curl --http2, to us running plaintext without --http-11) stall here. If you ctrl-c curl (ie close the pipe) then we will show the right stuff. So reading the body is blocking after the h2c uprade. Read the h2c docs re closed bodies and what you're meant to do.
 	reqData.HttpBody, reqData.HttpBodyErr = io.ReadAll(r.Body)
 	reqData.HttpBodyTime = time.Now()
+	// Put it back for the action handler, eg passthrough forwards it
+	r.Body = io.NopCloser(bytes.NewReader(reqData.HttpBody))
 
 	/* Next - our "action" handler */
 
