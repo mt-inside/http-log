@@ -175,7 +175,8 @@ func main() {
 		output.RendererOpts
 	}
 
-	_, err = flags.ParseArgs(&opts, argv)
+	parser := flags.NewParser(&opts, flags.Default)
+	_, err = parser.ParseArgs(argv)
 	if err != nil {
 		var flagsErr *flags.Error
 		if errors.As(err, &flagsErr) && flagsErr.Type == flags.ErrHelp {
@@ -252,7 +253,19 @@ func main() {
 	srvData := state.NewDaemonData()
 	srvData.EnrichTimeout = opts.EnrichTimeout
 
-	// TODO: mutex status/reply vs passtrhoughURL vs passthroughAuto - no more than 1. If none are set, use the defaults for status & response
+	// Action: respond ourselves (with --status and --response-format, which have defaults), or pass through to either a given URL or the one in the request
+	if opts.PassthroughURL != "" && opts.PassthroughAuto {
+		b.PrintErr("Can't give both --passthrough-url and --passthrough-auto")
+		os.Exit(1)
+	}
+	userSet := func(long string) bool {
+		o := parser.FindOptionByLongName(long)
+		return o.IsSet() && !o.IsSetDefault() // Applying a default counts as setting it
+	}
+	if (opts.PassthroughURL != "" || opts.PassthroughAuto) && (userSet("status") || userSet("response-format")) {
+		b.PrintErr("--status and --response-format have no effect when passing through; the upstream's response is forwarded")
+		os.Exit(1)
+	}
 	var actionMux = handlers.NewResponseHandler(opts.Status, opts.ResponseFormat)
 	if opts.PassthroughURL != "" || opts.PassthroughAuto {
 		var url *url.URL = nil
