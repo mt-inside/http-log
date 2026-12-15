@@ -426,14 +426,29 @@ func (o TtyRenderer) BodyFull(r *state.RequestData) {
 	}
 }
 
-func (o TtyRenderer) ResponseSummary(r *state.ResponseData) {
+// passthrough prints what happened when passing the request upstream, if we did
+func (o TtyRenderer) passthrough(r *state.ResponseData, full bool) {
 	if r.PassthroughURL != nil {
-		fmt.Printf(
-			"%s Proxy to %s (response is forwarded)\n",
-			o.s.Timestamp(r.ProxyRequestTime, TimestampAbsolute, nil),
-			o.s.Noun(r.PassthroughURL.String()),
-		)
+		fmt.Printf("%s Proxy to %s", o.s.Timestamp(r.ProxyRequestTime, TimestampAbsolute, nil), o.s.Noun(r.PassthroughURL.String()))
+		if r.PassthroughErr == nil {
+			fmt.Print(" (response is forwarded)")
+		}
+		fmt.Println()
+		if full && r.PassthroughLocalAddress != nil {
+			fmt.Printf(
+				"\t connection %s -> %s\n",
+				o.s.Addr(r.PassthroughLocalAddress.String()),
+				o.s.Addr(r.PassthroughRemoteAddress.String()),
+			)
+		}
 	}
+	if r.PassthroughErr != nil {
+		fmt.Printf("\t%s\n", o.s.Fail(r.PassthroughErr.Error()))
+	}
+}
+
+func (o TtyRenderer) ResponseSummary(r *state.ResponseData) {
+	o.passthrough(r, false)
 	fmt.Printf(
 		"%s Responding with %s\n",
 		o.s.Timestamp(r.HttpHeaderTime, TimestampAbsolute, nil),
@@ -442,29 +457,20 @@ func (o TtyRenderer) ResponseSummary(r *state.ResponseData) {
 	// - Don't give any more info about connection to upstream and its response; use print-cert if you wanna do that
 }
 func (o TtyRenderer) ResponseFull(r *state.ResponseData) {
-	if r.PassthroughURL != nil {
-		fmt.Printf(
-			"%s Proxy to %s (response is forwarded)\n",
-			o.s.Timestamp(r.ProxyRequestTime, TimestampAbsolute, nil),
-			o.s.Noun(r.PassthroughURL.String()),
-		)
-		fmt.Printf(
-			"\t connection %s -> %s\n",
-			o.s.Addr(r.PassthroughLocalAddress.String()),
-			o.s.Addr(r.PassthroughRemoteAddress.String()),
-		)
-	}
+	o.passthrough(r, true)
 	fmt.Printf(
 		"%s Responding with %s\n",
 		o.s.Timestamp(r.HttpHeaderTime, TimestampAbsolute, nil),
 		o.s.Noun(fmt.Sprintf("%d %s", r.HttpStatusCode, http.StatusText(r.HttpStatusCode))),
 	)
-	fmt.Printf(
-		"%s HTTP response body: attempting %s bytes of %s, actual length written %s\n",
-		o.s.Timestamp(r.HttpBodyTime, TimestampAbsolute, nil),
-		o.s.Bright(r.HttpContentLength),
-		o.s.Noun(r.HttpContentType),
-		o.s.Bright(r.HttpBodyLen),
-	)
+	if !r.HttpBodyTime.IsZero() { // Not recorded for error responses
+		fmt.Printf(
+			"%s HTTP response body: attempting %s bytes of %s, actual length written %s\n",
+			o.s.Timestamp(r.HttpBodyTime, TimestampAbsolute, nil),
+			o.s.Bright(r.HttpContentLength),
+			o.s.Noun(r.HttpContentType),
+			o.s.Bright(r.HttpBodyLen),
+		)
+	}
 	// - Don't give any more info about connection to upstream and its response; use print-cert if you wanna do that
 }

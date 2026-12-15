@@ -10,7 +10,8 @@ type ResponseData struct {
 	ProxyRequestTime         time.Time
 	PassthroughURL           *url.URL
 	PassthroughLocalAddress  net.Addr
-	PassthroughRemoteAddress net.Addr
+	PassthroughRemoteAddress net.Addr // Only set if the connection to upstream was made
+	PassthroughErr           error
 
 	HttpHeaderTime time.Time
 	HttpStatusCode int

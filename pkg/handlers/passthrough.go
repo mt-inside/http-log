@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -88,6 +89,7 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				/* HTTP_PROXY set; Req URL httpS://... */
 				// TODO: maybe we should actually set up the tunnel - how complicated are the semantics of CONNECT? In this case, we can log the CONNECT headers and tunnel rx/tx byte counts I guess
 				http.Error(w, "CONNECT tunneling not supported", http.StatusBadGateway)
+				respData.PassthroughErr = errors.New("CONNECT tunneling not supported")
 				respData.HttpHeaderTime = time.Now()
 				respData.HttpStatusCode = http.StatusBadGateway
 				return
@@ -160,9 +162,7 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	respData.ProxyRequestTime = time.Now()
 	resp, err := client.Do(r)
 	if err != nil {
-		// TODO: need to print err into the log somehow - error msg field on respData?
-		// - this goes hand-in-hand with not rendering unset fields, like body time and bytes
-		// - good test-case is cold-boot http-log, then get it to forward to https with invalid cert
+		respData.PassthroughErr = err
 		http.Error(w, fmt.Sprintf("Error forwarding request: %v", err), http.StatusBadGateway)
 		respData.HttpHeaderTime = time.Now()
 		respData.HttpStatusCode = http.StatusBadGateway
