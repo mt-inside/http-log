@@ -22,7 +22,7 @@ func HttpRequest(r *http.Request, srvData *state.DaemonData, d *state.RequestDat
 	// b.WarnErr(err) // TODO
 	d.HttpFragment = r.URL.Fragment // Ditto EscapedFragment
 
-	d.HttpHeaders = r.Header // Has a Clone() method but we're only gonna read
+	d.HttpHeaders = r.Header.Clone() // Copy, because the action handler can modify them (eg passthrough adds X-Forwarded-For)
 	d.HttpHost = r.Host
 	d.HttpUserAgent = r.Header.Get("User-Agent")
 

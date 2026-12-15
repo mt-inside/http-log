@@ -65,10 +65,6 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	// TODO: we re-use the request object, and its *new* values are what's getting logged (eg with xff set). Either
-	// - change order of this vs loggingMiddleware (code looks correct to me)
-	// - make a new req object (being sure to copy over everything relevant)
-
 	/* Whither */
 
 	/* A note on auto-forwarding / proxying: This mode is a bit dodgy. a) we're an open proxy, which can be dangerous. b) proxies are a /thing/, and configuring a proxy on a client has all kinds of effects. We just about support being an http "proxy" cause we just make a new request. However when a client wants to proxy to https, they use the CONNECT verb, expecting us to set up a tunnel and let them do the handshake, which we don't support. We could make the request they want, but we can't return anything to them cause they're expecting a raw TCP tunnel and to do a TLS handshake.
