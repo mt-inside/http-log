@@ -36,6 +36,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
@@ -456,7 +457,9 @@ func main() {
 				respData := ctxt.RespDataFromContext(ctx)
 				op.Output(srvData, reqData, respData)
 
+				hackStoreMu.Lock()
 				delete(hackStore, c.RemoteAddr())
+				hackStoreMu.Unlock()
 				log.Debug("Connection closed; removing entry from hackStore", "remoteAddr", c.RemoteAddr())
 			}
 			// FIXME: for now we over-print, better than under-printing
@@ -558,19 +561,22 @@ func main() {
 	}
 }
 
+// Written from the accept loop (ConnContext), read and deleted from each connection's goroutine (ConnState, GetConfigForClient)
 var hackStore = map[net.Addr]context.Context{}
+var hackStoreMu sync.Mutex
 
 func toHackStore(c net.Conn, ctx context.Context) {
-	// TODO lock me
+	hackStoreMu.Lock()
+	defer hackStoreMu.Unlock()
 	if _, found := hackStore[c.RemoteAddr()]; found {
 		panic("Assumption broken: remoteAddr reused")
-		// TODO: remove conns from the map when their state changes to closed
 	}
 	hackStore[c.RemoteAddr()] = ctx
 }
 func fromHackStore(c net.Conn, log telemetry.Logger) (context.Context, telemetry.Logger) {
-	// TODO lock me
+	hackStoreMu.Lock()
 	ctx, found := hackStore[c.RemoteAddr()]
+	hackStoreMu.Unlock()
 	if !found {
 		panic("Couldn't find req/respData in hack store")
 	}
