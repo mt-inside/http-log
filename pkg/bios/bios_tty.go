@@ -22,11 +22,15 @@ func (b TtyBios) Version() {
 	if err != nil {
 		h = "<unknown hostname>"
 	}
+	commit := ""
+	if build.CommitTime != "" {
+		commit = " (committed " + b.s.Number(build.CommitTime) + ")"
+	}
 	fmt.Printf(
-		"%s %s %s %s %s/%s\n",
-		// TODO: build time
+		"%s %s%s %s %s %s/%s\n",
 		b.s.Noun(build.Name),
 		b.s.Number(build.Version),
+		commit,
 		b.s.Number(runtime.Version()),
 		b.s.Addr(h),
 		b.s.Noun(runtime.GOOS),
