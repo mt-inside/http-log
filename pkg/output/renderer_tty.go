@@ -3,11 +3,13 @@ package output
 import (
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mt-inside/http-log/pkg/codec"
 	"github.com/mt-inside/http-log/pkg/state"
@@ -373,15 +375,24 @@ func (o TtyRenderer) bodyCommon(r *state.RequestData) bool {
 // BodySummary summarises the application-layer request body
 func (o TtyRenderer) BodySummary(r *state.RequestData) {
 	if o.bodyCommon(r) {
-		printLen := min(r.HttpBodyLen, 72)
-
-		// TODO: ditto hex option in Full, but print array syntax? However many chars would make the rendered array printLen long
-		fmt.Printf("%v", string(r.HttpBody[0:printLen])) // assumes utf8
-		if r.HttpBodyLen > printLen {
-			fmt.Printf("<%d bytes elided>", r.HttpBodyLen-printLen)
+		body := r.HttpBody
+		var shown int
+		if utf8.Valid(body) {
+			shown = min(len(body), 72)
+			for shown < len(body) && !utf8.RuneStart(body[shown]) {
+				shown-- // Don't split a multi-byte character
+			}
+			fmt.Print(string(body[:shown]))
+		} else {
+			// Hex is 3 characters per byte, so this is about as wide as the text case
+			shown = min(len(body), 24)
+			fmt.Printf("%s % x", o.s.Info("[not UTF-8; hex]"), body[:shown])
+		}
+		if len(body) > shown {
+			fmt.Printf("<%d bytes elided>", len(body)-shown)
 		}
 
-		if r.HttpBodyLen > 0 {
+		if len(body) > 0 {
 			fmt.Println()
 		}
 	}
@@ -390,12 +401,14 @@ func (o TtyRenderer) BodySummary(r *state.RequestData) {
 // BodyFull prints full contents of the application-layer request body
 func (o TtyRenderer) BodyFull(r *state.RequestData) {
 	if o.bodyCommon(r) {
-
-		// TODO: option for hex dump (must be a lib for that?). Do automatically when utf8 decode fails
-		fmt.Printf("%v", string(r.HttpBody)) // assumes utf8
-
-		if r.HttpBodyLen > 0 {
-			fmt.Println()
+		if utf8.Valid(r.HttpBody) {
+			fmt.Print(string(r.HttpBody))
+			if len(r.HttpBody) > 0 {
+				fmt.Println()
+			}
+		} else {
+			fmt.Println(o.s.Info("[not UTF-8; hex dump]"))
+			fmt.Print(hex.Dump(r.HttpBody)) // Ends in a newline
 		}
 	}
 }
