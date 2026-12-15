@@ -16,10 +16,13 @@ func HeaderRepeatedOrCommaSeparated(headers http.Header, key string) []string {
 	return hs
 }
 
-func HeaderFromMap(headers map[string]any, key string) (value string) {
-	value = ""
-	if h, ok := headers[http.CanonicalHeaderKey(key)]; ok { // TODO we canonicalise the header key, but I don't think they're canonicalised in this map
-		value = h.(string)
+// HeaderFromMap finds a header in eg a Lambda event, whose header names aren't canonicalised: API Gateway's REST payload keeps the client's case, and its HTTP API (v2) payload lowercases them.
+func HeaderFromMap(headers map[string]any, key string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, key) {
+			s, _ := v.(string)
+			return s
+		}
 	}
-	return
+	return ""
 }
