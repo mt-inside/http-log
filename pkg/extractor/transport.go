@@ -20,9 +20,9 @@ func NetListener(l net.Listener, d *state.DaemonData) {
 	}
 }
 
-func NetConn(c net.Conn, requestNo uint64, d *state.RequestData) {
+func NetConn(c net.Conn, connNo uint64, d *state.RequestData) {
 	d.TransportConnTime = time.Now()
-	d.TransportConnNo = requestNo
+	d.TransportConnNo = connNo
 	d.TransportRemoteAddress = c.RemoteAddr()
 	d.TransportLocalAddress = c.LocalAddr()
 

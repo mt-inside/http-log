@@ -44,8 +44,8 @@ func (lm LogMiddle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	srvData := ctxt.SrvDataFromContext(ctx)
 
 	// The context has the connection's data; make this request's own
-	ctxt.ConnRequestsFromContext(ctx).Add(1) // Tells ConnState(closed) that this connection's been printed by a request
 	reqData := ctxt.ReqDataFromContext(ctx).ForRequest()
+	reqData.HttpRequestNo = ctxt.ConnDataFromContext(ctx).Requests.Add(1) // Also tells ConnState(closed) that this connection's been printed by a request
 	respData := state.NewResponseData()
 	ctx = ctxt.ReqDataToContext(ctx, reqData)
 	ctx = ctxt.RespDataToContext(ctx, respData)

@@ -37,7 +37,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
@@ -77,7 +76,7 @@ func init() {
 	spew.Config.DisablePointerMethods = true
 }
 
-var requestNo uint64
+var connNo uint64
 var log = scope.Register("main", "logs from the main package")
 var metricRequests = promauto.NewGauge(prometheus.GaugeOpts{
 	Name: "httplog_requests",
@@ -424,16 +423,16 @@ func main() {
 			// Connection-level: LogMiddle makes a copy for each request on this connection
 			reqData := state.NewRequestData()
 
-			requestNo++ // ConnContext is only called from Serve()'s accept loop, so this is single-threaded
-			metricRequests.Set(float64(requestNo))
+			connNo++ // ConnContext is only called from Serve()'s accept loop, so this is single-threaded
+			metricRequests.Set(float64(connNo))
 
-			ctx = telemetry.KeyValuesToContext(ctx, "request", requestNo)
+			ctx = telemetry.KeyValuesToContext(ctx, "connection", connNo)
 			log := log.With(telemetry.KeyValuesFromContext(ctx)...)
 			log.Info("Accepting tcp connection") // TODO: these needs to use "tcp" / "http"-scoped loggers. The fact they don't have them tells you they shouldn't be here, prolly should in extractors?
-			extractor.NetConn(c, requestNo, reqData)
+			extractor.NetConn(c, connNo, reqData)
 
 			ctx = ctxt.ReqDataToContext(ctx, reqData)
-			ctx = ctxt.ConnRequestsToContext(ctx, &atomic.Uint64{})
+			ctx = ctxt.ConnDataToContext(ctx, &state.ConnData{})
 
 			toHackStore(c, ctx)
 
@@ -448,7 +447,7 @@ func main() {
 
 			// Requests are printed by LogMiddle, when they finish. A connection can carry several (keep-alive, h2), or none, eg if the TLS handshake fails, or the client connects and hangs up.
 			if cs == http.StateClosed {
-				if ctxt.ConnRequestsFromContext(ctx).Load() == 0 {
+				if ctxt.ConnDataFromContext(ctx).Requests.Load() == 0 {
 					// Print what we know about the connection
 					output(ctxt.SrvDataFromContext(ctx), ctxt.ReqDataFromContext(ctx), state.NewResponseData())
 				}

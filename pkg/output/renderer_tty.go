@@ -137,12 +137,21 @@ func (o TtyRenderer) ListenInfo(s *state.DaemonData) {
 	fmt.Println()
 }
 
+// requestNo renders which request this is on the connection, if any (connections are printed on their own if they close without one)
+func (o TtyRenderer) requestNo(r *state.RequestData) string {
+	if r.HttpRequestNo == 0 {
+		return ""
+	}
+	return " request " + o.s.Bright(r.HttpRequestNo)
+}
+
 // TransportSummary summarises the TCP connection details
 func (o TtyRenderer) TransportSummary(r *state.RequestData) {
 	fmt.Printf(
-		"%s Connection %s %s %s -> %s\n",
+		"%s Connection %s%s %s %s -> %s\n",
 		o.s.Timestamp(r.TransportConnTime, TimestampAbsolute, nil),
 		o.s.Bright(r.TransportConnNo),
+		o.requestNo(r),
 		o.s.Noun(r.TransportRemoteAddress.Network()),
 		o.s.Addr(r.TransportRemoteAddress.String()),
 		o.s.Addr(r.TransportLocalAddress.String()),
@@ -152,9 +161,10 @@ func (o TtyRenderer) TransportSummary(r *state.RequestData) {
 // TransportFull prints full details on the TCP connection
 func (o TtyRenderer) TransportFull(r *state.RequestData) {
 	fmt.Printf(
-		"%s Connection %s\n",
+		"%s Connection %s%s\n",
 		o.s.Timestamp(r.TransportConnTime, TimestampAbsolute, nil),
 		o.s.Bright(r.TransportConnNo),
+		o.requestNo(r),
 	)
 
 	if r.TransportProxyProtocol {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -37,6 +38,7 @@ type RequestData struct {
 	TlsAgreedCipherSuite uint16
 	TlsAgreedALPN        string
 
+	HttpRequestNo       uint64 // Within the connection, from 1
 	HttpRequestTime     time.Time
 	HttpProtocolVersion string
 	HttpMethod          string
@@ -77,6 +79,11 @@ func NewRequestData() *RequestData {
 	return &RequestData{
 		HttpCookies: map[string]*http.Cookie{},
 	}
+}
+
+// ConnData is per-connection state that changes after the connection's set up, eg as requests arrive on it, so must be safe for concurrent use
+type ConnData struct {
+	Requests atomic.Uint64 // HTTP requests started on this connection
 }
 
 // ForRequest makes the RequestData for one request on this connection.

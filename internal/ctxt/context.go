@@ -3,7 +3,6 @@ package ctxt
 import (
 	"context"
 	"fmt"
-	"sync/atomic"
 
 	"github.com/mt-inside/http-log/pkg/state"
 )
@@ -13,7 +12,7 @@ type tCtxKey string
 var srvDataKey = tCtxKey("srvData")
 var reqDataKey = tCtxKey("reqData")
 var respDataKey = tCtxKey("respData")
-var connRequestsKey = tCtxKey("connRequests")
+var connDataKey = tCtxKey("connData")
 
 func fromContext(ctx context.Context, key tCtxKey) any {
 	val := ctx.Value(key)
@@ -33,12 +32,11 @@ func RespDataToContext(ctx context.Context, d *state.ResponseData) context.Conte
 	return context.WithValue(ctx, respDataKey, d)
 }
 
-// ConnRequestsToContext stores a count of the HTTP requests seen on a connection
-func ConnRequestsToContext(ctx context.Context, n *atomic.Uint64) context.Context {
-	return context.WithValue(ctx, connRequestsKey, n)
+func ConnDataToContext(ctx context.Context, d *state.ConnData) context.Context {
+	return context.WithValue(ctx, connDataKey, d)
 }
-func ConnRequestsFromContext(ctx context.Context) *atomic.Uint64 {
-	return fromContext(ctx, connRequestsKey).(*atomic.Uint64)
+func ConnDataFromContext(ctx context.Context) *state.ConnData {
+	return fromContext(ctx, connDataKey).(*state.ConnData)
 }
 
 func SrvDataFromContext(ctx context.Context) *state.DaemonData {
