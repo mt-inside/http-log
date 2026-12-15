@@ -38,6 +38,9 @@ type RequestData struct {
 	TlsAgreedCipherSuite uint16
 	TlsAgreedALPN        string
 
+	TlsHandshakeErrTime time.Time
+	TlsHandshakeErr     error // Only set if the handshake failed
+
 	HttpRequestNo       uint64 // Within the connection, from 1
 	HttpRequestTime     time.Time
 	HttpProtocolVersion string

@@ -30,6 +30,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	stdlog "log"
 	"net"
 	"net/http"
 	"net/url"
@@ -397,10 +398,11 @@ func main() {
 	}
 
 	srv := &http.Server{
-		ReadHeaderTimeout: opts.ServeTimeout,                                                        // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
-		ReadTimeout:       opts.ServeTimeout,                                                        // Time for reading request headers + body
-		WriteTimeout:      opts.ServeTimeout,                                                        // Time for writing response (headers + body)
-		IdleTimeout:       0,                                                                        // Time between requests before the connection is dropped, when keep-alives are used.
+		ReadHeaderTimeout: opts.ServeTimeout, // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
+		ReadTimeout:       opts.ServeTimeout, // Time for reading request headers + body
+		WriteTimeout:      opts.ServeTimeout, // Time for writing response (headers + body)
+		IdleTimeout:       0,                 // Time between requests before the connection is dropped, when keep-alives are used.
+		ErrorLog:          stdlog.New(tlsErrorCatcher{}, "", 0),
 		Handler:           utils.Ternary(opts.Http11, loggingMux, h2c.NewHandler(loggingMux, srv2)), // This lib is tres useful. It handles upgrades from h1 using `Upgrade: h2c`, and also makes immediate-h2 work, I guess by spotting the PRI method and hijacking. It even arranges for BaseContext and ConnContext to be called, which I couldn't figure out driving http2 manually
 		// Called when the http server starts listening.
 		// Not called by http2.ServeCon
@@ -561,6 +563,39 @@ func toHackStore(c net.Conn, ctx context.Context) {
 	}
 	hackStore[c.RemoteAddr()] = ctx
 }
+
+// Finds a connection by the string form of its remote address, which is all that some stdlib messages give us
+func fromHackStoreByAddr(addr string) (context.Context, bool) {
+	hackStoreMu.Lock()
+	defer hackStoreMu.Unlock()
+	for k, ctx := range hackStore {
+		if k.String() == addr {
+			return ctx, true
+		}
+	}
+	return nil, false
+}
+
+// net/http only reports TLS handshake errors to its ErrorLog, so we catch them there and save them against their connection, to be printed when it closes.
+// The message is logged before ConnState(closed) is called, from the same goroutine.
+type tlsErrorCatcher struct{}
+
+func (tlsErrorCatcher) Write(p []byte) (int, error) {
+	line := strings.TrimSuffix(string(p), "\n")
+	if rest, ok := strings.CutPrefix(line, "http: TLS handshake error from "); ok {
+		if addr, msg, ok := strings.Cut(rest, ": "); ok {
+			if ctx, found := fromHackStoreByAddr(addr); found {
+				reqData := ctxt.ReqDataFromContext(ctx)
+				reqData.TlsHandshakeErrTime = time.Now()
+				reqData.TlsHandshakeErr = errors.New(msg)
+				return len(p), nil
+			}
+		}
+	}
+	// Anything else goes where it would have done, with the timestamp the default logger adds
+	return fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().Format("2006/01/02 15:04:05"), line)
+}
+
 func fromHackStore(c net.Conn, log telemetry.Logger) (context.Context, telemetry.Logger) {
 	hackStoreMu.Lock()
 	ctx, found := hackStore[c.RemoteAddr()]

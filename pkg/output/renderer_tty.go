@@ -50,9 +50,7 @@ func NewTtyRenderer(s TtyStyler, opOpts RendererOpts) TtyRenderer {
 }
 
 func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestData, respData *state.ResponseData) {
-	// TODO: like print-cert, we need to get an idea of "how far we got" through these stages, and only print the appropriate ones
-	// - eg if something fails we often end up printing lots of ugly <nones>
-	// - and sometimes it crashes, eg run -K=ecdsa (self-sign enabled), and hit it with a plaintext request. Something somewhere emits "http: TLS handshake error from 10.244.120.92:48838: tls: first record does not look like a TLS handshake", but then we try to print TLS stuff, and as it happens, blow up on r.TlsNegServerCert being nil
+	// Print each stage only if it was reached, and say why things stopped if they did
 
 	if o.opOpts.ConnectionSummary {
 		o.TransportSummary(reqData)
@@ -61,16 +59,27 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 	}
 
 	if srvData.TlsOn {
-		if o.opOpts.NegotiationFull {
-			o.TLSNegFull(reqData, srvData)
-		} else if o.opOpts.NegotiationSummary {
-			o.TLSNegSummary(reqData)
+		if !reqData.TlsNegTime.IsZero() { // Got a ClientHello
+			if o.opOpts.NegotiationFull {
+				o.TLSNegFull(reqData, srvData)
+			} else if o.opOpts.NegotiationSummary {
+				o.TLSNegSummary(reqData)
+			}
 		}
-		if o.opOpts.TLSFull {
-			o.TLSAgreedFull(reqData, srvData)
-		} else if o.opOpts.TLSSummary {
-			// unless the request is in the weird proxy form or whatever, URL will only contain a path; scheme, host etc will be empty
-			o.TLSAgreedSummary(reqData, srvData)
+		if !reqData.TlsAgreedTime.IsZero() { // Agreed parameters (the handshake can still fail after this, eg over client certs)
+			if o.opOpts.TLSFull {
+				o.TLSAgreedFull(reqData, srvData)
+			} else if o.opOpts.TLSSummary {
+				o.TLSAgreedSummary(reqData, srvData)
+			}
+		}
+		// Printed whatever the output options, because it's where things stopped
+		if reqData.TlsHandshakeErr != nil {
+			fmt.Printf(
+				"%s TLS handshake failed: %s\n",
+				o.s.Timestamp(reqData.TlsHandshakeErrTime, TimestampAbsolute, nil),
+				o.s.Fail(reqData.TlsHandshakeErr.Error()),
+			)
 		}
 	}
 
@@ -210,7 +219,7 @@ func (o TtyRenderer) TLSNegSummary(d *state.RequestData) {
 func (o TtyRenderer) TLSNegFull(r *state.RequestData, s *state.DaemonData) {
 	o.TLSNegSummary(r)
 
-	if s.TlsServingSelfSign {
+	if s.TlsServingSelfSign && r.TlsNegServerCert != nil { // Not made if the handshake fails before we're asked for it
 		fmt.Printf("\tpresenting serving cert: %s\n", o.s.ServingCertChain(codec.ChainFromCertificate(r.TlsNegServerCert)))
 	}
 
