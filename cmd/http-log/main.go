@@ -448,10 +448,17 @@ func main() {
 			log.Info("Connection state change", "state", cs)
 
 			// Requests are printed by LogMiddle, when they finish. A connection can carry several (keep-alive, h2), or none, eg if the TLS handshake fails, or the client connects and hangs up.
+			connData := ctxt.ConnDataFromContext(ctx)
+			if cs == http.StateActive {
+				connData.HttpStarted.Store(true)
+			}
 			if cs == http.StateClosed {
-				if ctxt.ConnDataFromContext(ctx).Requests.Load() == 0 {
+				if connData.Requests.Load() == 0 {
 					// Print what we know about the connection
-					output(ctxt.SrvDataFromContext(ctx), ctxt.ReqDataFromContext(ctx), state.NewResponseData())
+					reqData := ctxt.ReqDataFromContext(ctx)
+					reqData.TransportCloseTime = time.Now()
+					reqData.HttpRequestStarted = connData.HttpStarted.Load()
+					output(ctxt.SrvDataFromContext(ctx), reqData, state.NewResponseData())
 				}
 
 				hackStoreMu.Lock()

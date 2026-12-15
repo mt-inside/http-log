@@ -21,6 +21,7 @@ type RequestData struct {
 	TransportLocalAddress         net.Addr // Note that this is not the same as the Server's TcpListenAddress, as that might be eg 0.0.0.0
 	TransportProxyProtocol        bool
 	TransportProxyProtocolVersion byte
+	TransportCloseTime            time.Time // Only set for connections that close without a request
 
 	TlsNegTime             time.Time
 	TlsNegServerCert       *tls.Certificate
@@ -42,6 +43,7 @@ type RequestData struct {
 	TlsHandshakeErr     error // Only set if the handshake failed
 
 	HttpRequestNo       uint64 // Within the connection, from 1
+	HttpRequestStarted  bool   // Some of a request was received. Only set for connections that close without a (complete, valid) request
 	HttpRequestTime     time.Time
 	HttpProtocolVersion string
 	HttpMethod          string
@@ -86,7 +88,8 @@ func NewRequestData() *RequestData {
 
 // ConnData is per-connection state that changes after the connection's set up, eg as requests arrive on it, so must be safe for concurrent use
 type ConnData struct {
-	Requests atomic.Uint64 // HTTP requests started on this connection
+	Requests    atomic.Uint64 // HTTP requests started on this connection
+	HttpStarted atomic.Bool   // Some bytes of an HTTP request have been received (net/http's StateActive)
 }
 
 // ForRequest makes the RequestData for one request on this connection.

@@ -83,8 +83,15 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 		}
 	}
 
-	// The connection didn't get as far as an HTTP request, eg the TLS handshake failed
 	if reqData.HttpRequestTime.IsZero() {
+		// The connection closed without an HTTP request. If TLS failed, we've already said why
+		if reqData.TlsHandshakeErr == nil {
+			msg := "Connection closed without receiving an HTTP request"
+			if reqData.HttpRequestStarted {
+				msg = "Connection closed after receiving part or all of an invalid HTTP request (net/http answers malformed ones with 400)"
+			}
+			fmt.Printf("%s %s\n", o.s.Timestamp(reqData.TransportCloseTime, TimestampAbsolute, nil), o.s.Warn(msg))
+		}
 		return
 	}
 
