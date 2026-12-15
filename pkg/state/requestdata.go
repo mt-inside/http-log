@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -42,8 +43,10 @@ type RequestData struct {
 
 	// All unescaped, ie have had the %XX used on the wire replaced with real characters
 	HttpPath     string
-	HttpQuery    string
+	HttpQuery    string // For display only: unescaping is lossy (eg an escaped & becomes a real one), so it can't be re-parsed. Use HttpQueryValues
 	HttpFragment string
+
+	HttpQueryValues url.Values // Parsed from the escaped query on the wire
 
 	HttpHeaders   http.Header
 	HttpHost      string

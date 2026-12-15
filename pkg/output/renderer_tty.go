@@ -5,9 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
-	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -293,12 +294,10 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 		o.s.Addr(d.HttpPath),
 	)
 
-	if len(d.HttpQuery) > 0 {
+	if len(d.HttpQueryValues) > 0 {
 		fmt.Println("Query")
-		queries, _ := url.ParseQuery(url.QueryEscape(d.HttpQuery))
-		// o.b.CheckWarn(err) TODO: this should be in the same place as extractOIDC etc, currently logmiddle
-		for k, vs := range queries {
-			fmt.Printf("\t%s = %v\n", o.s.Addr(k), o.s.Noun(strings.Join(vs, ",")))
+		for _, k := range slices.Sorted(maps.Keys(d.HttpQueryValues)) {
+			fmt.Printf("\t%s = %v\n", o.s.Addr(k), o.s.Noun(strings.Join(d.HttpQueryValues[k], ",")))
 		}
 	}
 	if len(d.HttpFragment) > 0 {
