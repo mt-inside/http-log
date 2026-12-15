@@ -53,14 +53,14 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 			)
 		} else {
 			// We have no key to verify the signature, so we have to use this function (keyFunc can't be nil in the others).
-			// This is a subset of Parse[WithClaims], which does not verify the signature (fine), but also doesn't validate the core claims.
-			// The function to do that claims validation is private in the v5 API, with a comment saying it might be made public later (in v4 we could call it)
+			// This is a subset of Parse[WithClaims], which does not verify the signature (fine), but also doesn't validate the core claims, so we do that ourselves.
 			token, _, tokenErr = parser.ParseUnverified(
 				str,
 				&jwt.MapClaims{},
 			)
-			// TODO: validate the claims, when validation function is public
-			// - looks like this has been done in jwt v5.2: https://pkg.go.dev/github.com/golang-jwt/jwt/v5#Validator
+			if tokenErr == nil {
+				tokenErr = jwt.NewValidator().Validate(token.Claims)
+			}
 		}
 		if errors.Is(tokenErr, jwt.ErrTokenMalformed) {
 			// It's not a JWT in this location, keep looking in the others
@@ -80,13 +80,17 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 func JWTNoSignature(str string) (token *jwt.Token, tokenErr error) {
 	parser := jwt.NewParser()
 
-	// We have no key to verify the signature, so parse and verify *nothing* (our only option)
+	// We have no key to verify the signature, so we can only parse it and validate the claims (exp, nbf, etc)
+	// If it's a JWT, token is returned even if the claims are invalid (eg it's expired). If it's not, token is nil
 	token, _, tokenErr = parser.ParseUnverified(
 		str,
 		&jwt.MapClaims{},
 	)
-
-	// TODO: validate the claims, when validation function is public
+	if errors.Is(tokenErr, jwt.ErrTokenMalformed) {
+		token = nil // ParseUnverified can return a partially-filled token
+	} else if tokenErr == nil {
+		tokenErr = jwt.NewValidator().Validate(token.Claims)
+	}
 
 	return
 }
