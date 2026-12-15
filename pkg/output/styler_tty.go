@@ -121,20 +121,37 @@ func (s TtyStyler) Banner(msg string) string {
 	return fmt.Sprintf("\n== %s ==\n\n", s.Bright(msg))
 }
 
+// Url renders a URL, redacting any password
 func (s TtyStyler) Url(u *url.URL) string {
 	var b strings.Builder
 
-	b.WriteString(s.Verb(u.Scheme))
+	if u.Scheme != "" {
+		b.WriteString(s.Verb(u.Scheme))
+		b.WriteString(":")
+	}
 
-	b.WriteString("://")
+	// Opaque URLs (eg mailto:bob@example.com) have no authority or path
+	if u.Opaque != "" {
+		b.WriteString(s.Noun(u.Opaque))
+		return b.String()
+	}
 
-	// TODO: add delimiter. What even is this part?
-	b.WriteString(u.Opaque)
+	if u.Scheme != "" || u.Host != "" || u.User != nil {
+		b.WriteString("//")
+	}
 
-	// TODO: add delimiter.
-	b.WriteString(u.User.String())
+	if u.User != nil {
+		b.WriteString(s.Noun(u.User.Username()))
+		if _, ok := u.User.Password(); ok {
+			b.WriteString(":")
+			b.WriteString(s.Info("xxxxx"))
+		}
+		b.WriteString("@")
+	}
 
-	b.WriteString(s.Noun(u.Host))
+	if u.Host != "" { // Noun() would render "<none>"
+		b.WriteString(s.Noun(u.Host))
+	}
 
 	b.WriteString(s.UrlPath(u))
 

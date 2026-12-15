@@ -38,3 +38,27 @@ func TestUrlPath(t *testing.T) {
 		}
 	}
 }
+
+func TestUrl(t *testing.T) {
+	tests := []struct {
+		ip string
+		op string
+	}{
+		{"https://example.com", "https://example.com/"},
+		{"https://example.com:8443/foo?lol#one", "https://example.com:8443/foo?lol#one"},
+		{"https://bob@example.com/", "https://bob@example.com/"},
+		{"https://bob:secret@example.com/", "https://bob:xxxxx@example.com/"},
+		{"mailto:bob@example.com", "mailto:bob@example.com"},
+		{"/relative/path", "/relative/path"},
+	}
+
+	s := NewTtyStyler(aurora.NewAurora(false))
+
+	for _, test := range tests {
+		url, _ := url.Parse(test.ip)
+		res := s.Url(url)
+		if res != test.op {
+			t.Errorf("Wrong answer; want: %s, got: %s", test.op, res)
+		}
+	}
+}
