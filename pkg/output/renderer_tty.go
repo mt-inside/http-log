@@ -21,33 +21,19 @@ import (
 * these should be PrintHead[Summary,Body] etc, and should take spelled-out arguments
 * codec should contain methods to extract them from http.Request, lambda etc (see how JWT works)
 *
-* colors: make a shared module styles
-* - use in print-cert
-*
-* make a styler::UrlPath(*net.URL)
-* - use in p-c (it should be parsing its path into a URL (found a method for that? copied the path,query,frag components a la stdlib))
-*
 * styler::List
 *   - unit test this! Check the case where the list is short and we don't truncate, check moving the truncate/item boundaries over each other
 *
-* X no styler iface
-* X BIOS iface (checks, banner)
+* BIOS
 * - is like commonRenderer - should have evertying that prints. (whole line, multi-line)
 *   - only drivers should be calling bios. If func is called by a renderer, it goes on styler
-*   - X check: aurora should only be imported by styler
 * - Everything that returns a Value is on Styler (no iface case logStyler will return []string)
 *   - if it adds color it MUST add a value so that log things don't call them by accident
 * - Evertyhing that returns a string is in render_utils (logRenderers/Bios prolly call render_utils direct skipping a stlyer)
 *   - Stylers format and add color, intra-line
-* X BIOSTty(stlyer)
-* X BIOSLog(logr)
-* X httpLogRenderer iface
-* X httplogRendererTty(stlyer)
-* X httoLogRenderrerLog(logr)
 * driver - the two mains, call codec, bios, renderer
 * p-c tests is basically driver and renderer (cause it only does tty), so give it a stlyer and a bios
 * - smell for renderers to get a BIOS cause they shouldn't be dealing with errors
-* X renderUtils file: iplist->stringlist etc
 * - styler: colorizelist etc
 * - maybe a logStyler which can eg have YesNo; timefmt; take a string list, limit len, aggregate or whatever for passing to logr
  */
@@ -313,7 +299,6 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 	for k, vs := range d.HttpHeaders {
 		for _, v := range vs {
 			// We deliberately "unfold" headers with multiple values, however they're sent on the wire (which the library doesn't let us see), as it's easier to read.
-			// TODO: truncate values, as they can be long (esp Cookie)
 			fmt.Printf("\t%s = %v\n", o.s.Addr(k), o.s.Noun(o.s.Truncate(v)))
 		}
 	}
@@ -352,8 +337,6 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 		fmt.Printf("\tDiscovery: IdToken sig algos %s; Supported claims %s\n", o.s.List(d.AuthOIDCDiscoSupportedSigs, NounStyle), o.s.Number(len(d.AuthOIDCDiscoSupportedClaims)))
 		fmt.Printf("\tExtra Userinfo (%s/%s): %s\n", o.s.Number(len(d.AuthOIDCUserinfo)), o.s.Number(len(d.AuthOIDCDiscoSupportedClaims)), o.s.Map(d.AuthOIDCUserinfo, NounStyle))
 	}
-
-	// TODO: print the path the req has come on: x-forwarded-for, via, etc
 
 }
 

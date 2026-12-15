@@ -91,11 +91,6 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				respData.HttpHeaderTime = time.Now()
 				respData.HttpStatusCode = http.StatusBadGateway
 				return
-				// FIXME:
-				// - run: go run ./cmd/http-log -P -R -M
-				// - and: /usr/bin/curl --proxy http://localhost:8080  https://openbsd.org
-				// - notice how our logs contain OLD lines, like the response body stuff. How does that respData object even end up getting re-used??
-				// - shit it's just getting re-used every time, don't do this. Need to think hard about handling errors, eg how to render a half-filled-out object. Detect zero-values and don't render them? Bool to mark sections of the flow as complete? Field for an error message to denote and explain an early exit (to be rendered in the log)? Ditto a warning message to be rendered (eg "don't call me like that")?
 			}
 		} else {
 			/* We're not being used as "proper" proxy. This is basically what an nginx reverse proxy would do. */
@@ -108,7 +103,6 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("x-scheme") != "" {
 				r.URL.Scheme = r.Header.Get("x-scheme")
 			}
-			// TODO: support connecting to custom ports too (x-port)
 			r.URL.Host = r.Host
 		}
 	}
@@ -150,7 +144,7 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	/* Add to Via */
 
-	// TODO: should this be set by forward proxies?
+	// Set by forward and reverse proxies (RFC 9110 §7.6.3)
 	// Via: HTTP/1.1 proxy.foo.com:8080, <repeat>
 	// Via: 1.1 proxy.foo.com, <repeat> (proxy's name)
 	via := r.Header.Get("via")
@@ -162,10 +156,7 @@ func (ph passthroughHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	/* Send */
 
-	// TODO: also add Via and stuff (not least cause that contains this host's IP, rather than the apparent IP of the caller, which can be mis-leading
-	// TODO: we're currently running stealth; we should actually announce ourselves with xff etc as we're active at L7
-	// see: https://gist.github.com/yowu/f7dc34bd4736a65ff28d
-	// Also: calculate the hops array after we've done all this, ie the chain we print should include us and the upstream
+	// TODO: calculate the hops array after we've done all this, ie the chain we print should include us and the upstream
 	respData.ProxyRequestTime = time.Now()
 	resp, err := client.Do(r)
 	if err != nil {

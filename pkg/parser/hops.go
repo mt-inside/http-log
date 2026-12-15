@@ -229,7 +229,7 @@ func mergeHops(hopses [][]*state.Hop) []*state.Hop {
 				if hop.ClientPort == "" {
 					hop.ClientPort = seconadry[i].ClientPort
 				}
-				// TODO: need to distibguish been false and not set
+				// NB: TLS isn't merged, because a bool can't distinguish false from not set
 				if hop.Version == "" {
 					hop.Version = seconadry[i].Version
 				}

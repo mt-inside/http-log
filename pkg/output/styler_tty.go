@@ -402,12 +402,6 @@ func (s TtyStyler) certSansRenderer(cert *x509.Certificate) string {
 	return b.String()
 }
 
-// TODO DONE?: condense this and all the below into one function, with options to
-// - print head cert details, or not, and do so as client/server cert - make the details printer funcs public and then the caller can call this with output.FooHeadRender as an arg
-// - verify signature (implied by non-nil caCert
-// - Print chain
-// - Print SAN info (the only difference between ServingCertChain and ClientCertChain ?)
-// - Verify an addr (parse as either ip or name) against the SANs & CN
 // TODO: builder pattern (and verifiedCertChain)
 func (s TtyStyler) certChain(chain, verificationPath []*x509.Certificate, systemRoots bool, headCb func(cert *x509.Certificate) string) string {
 	var b IndentingBuilder
@@ -518,9 +512,6 @@ func (s TtyStyler) verifiedCertChain(
 		b.NewLine()
 	} else {
 		// Cert is valid: print any and all paths to validation
-		// TODO: something (styler) needs an "indent writer" that targets a Builder and has the indent/dedent functions. Generalises over what bios does (bios should defer to that and actually output)
-		// - bios doesn't actually need it then; the binaries can just use it from styler and fmt.Print the result, bios can do the same
-		// - NewLine method too
 		b.Line("Validation chain(s):")
 		b.Indent()
 		for _, validChain := range validChains {
@@ -538,7 +529,7 @@ func (s TtyStyler) verifiedCertChain(
 		}
 		b.Linef("Requested SNI (%s) in DNS/IP SANs? %s; in CN? %s",
 			s.au.Colorize(validateAddr, AddrStyle),
-			s.YesError(head.VerifyHostname(validateAddr)), // TODO: strip any port, and iff IP wrap in []
+			s.YesError(head.VerifyHostname(validateAddr)), // Callers must strip any port; VerifyHostname handles the [] above
 			s.YesInfo(strings.EqualFold(head.Subject.CommonName, validateAddr)),
 		)
 	}

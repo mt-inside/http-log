@@ -67,10 +67,8 @@ import (
 )
 
 /* TODO:
-* combine code with lb-checker - stuff to render certs, tls.connectionstate, etc
-* option to demand client certs, print them
-* if present, print
-*   basic auth credentials
+* option to demand client certs
+* if present, print basic auth credentials
  */
 
 func init() {
@@ -390,7 +388,6 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              opts.ListenAddr,                                                          // TODO: doesn't need to be here because we make our own net.lis?
 		ReadHeaderTimeout: opts.ServeTimeout,                                                        // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
 		ReadTimeout:       opts.ServeTimeout,                                                        // Time for reading request headers + body
 		WriteTimeout:      opts.ServeTimeout,                                                        // Time for writing response (headers + body)
@@ -417,7 +414,7 @@ func main() {
 			reqData := state.NewRequestData()
 			respData := state.NewResponseData()
 
-			requestNo++ // Think everything is single-threaded... TODO really can't assume that.
+			requestNo++ // ConnContext is only called from Serve()'s accept loop, so this is single-threaded
 			metricRequests.Set(float64(requestNo))
 
 			ctx = telemetry.KeyValuesToContext(ctx, "request", requestNo)
