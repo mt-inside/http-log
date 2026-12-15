@@ -18,6 +18,8 @@ type DaemonData struct {
 	TlsClientCA        *x509.Certificate
 
 	AuthJwtValidateKey crypto.PublicKey
+
+	EnrichTimeout time.Duration // For network fetches made to enrich the output, eg OIDC. 0 means no limit
 }
 
 func NewDaemonData() *DaemonData {

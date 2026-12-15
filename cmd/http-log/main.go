@@ -145,7 +145,7 @@ func main() {
 	}
 
 	var opts struct {
-		// TODO: take timeout for all network ops (in here and the TLSConfig too) - https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/
+		// TODO: passthrough's upstream request has no timeout - https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/
 
 		/* Admin */
 		Verbosity string `short:"v" long:"verbosity" description:"log verbosity. Does not affect final output" choice:"none" choice:"error" choice:"info" choice:"debug" default:"error"`
@@ -153,8 +153,8 @@ func main() {
 
 		/* Network options */
 		ListenAddr    string        `short:"a" long:"addr" description:"Listen address eg 0.0.0.0:8080" default:":8080"`
-		HandleTimeout time.Duration `long:"timeout" description:"Timeout for each of request reading and response writing" default:"60s"`
-		Timeout       time.Duration `long:"handle-timeout" description:"Timeout for network fetches used to encrich the output" default:"10s"`
+		ServeTimeout  time.Duration `long:"timeout" description:"Timeout for each of request reading and response writing (the TLS handshake counts as reading)" default:"60s"`
+		EnrichTimeout time.Duration `long:"handle-timeout" description:"Timeout for network fetches used to enrich the output, eg OIDC. 0 means no limit" default:"10s"`
 		Http11        bool          `long:"http-11" description:"Force http/1.1 (disallow TLS ALPN negotiation of http2)"`
 
 		/* Response options */
@@ -250,6 +250,7 @@ func main() {
 	b.Version()
 
 	srvData := state.NewDaemonData()
+	srvData.EnrichTimeout = opts.EnrichTimeout
 
 	// TODO: mutex status/reply vs passtrhoughURL vs passthroughAuto - no more than 1. If none are set, use the defaults for status & response
 	var actionMux = handlers.NewResponseHandler(opts.Status, opts.ResponseFormat)
@@ -367,7 +368,7 @@ func main() {
 
 	proxyLis := &proxyproto.Listener{
 		Listener:          lis,
-		ReadHeaderTimeout: opts.HandleTimeout,
+		ReadHeaderTimeout: opts.ServeTimeout,
 	}
 	defer proxyLis.Close()
 
@@ -377,9 +378,9 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              opts.ListenAddr,                                                          // TODO: doesn't need to be here because we make our own net.lis?
-		ReadHeaderTimeout: opts.HandleTimeout,                                                       // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
-		ReadTimeout:       opts.HandleTimeout,                                                       // Time for reading request headers + body
-		WriteTimeout:      opts.HandleTimeout,                                                       // Time for writing response (headers + body)
+		ReadHeaderTimeout: opts.ServeTimeout,                                                        // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
+		ReadTimeout:       opts.ServeTimeout,                                                        // Time for reading request headers + body
+		WriteTimeout:      opts.ServeTimeout,                                                        // Time for writing response (headers + body)
 		IdleTimeout:       0,                                                                        // Time between requests before the connection is dropped, when keep-alives are used.
 		Handler:           utils.Ternary(opts.Http11, loggingMux, h2c.NewHandler(loggingMux, srv2)), // This lib is tres useful. It handles upgrades from h1 using `Upgrade: h2c`, and also makes immediate-h2 work, I guess by spotting the PRI method and hijacking. It even arranges for BaseContext and ConnContext to be called, which I couldn't figure out driving http2 manually
 		// Called when the http server starts listening.
@@ -535,7 +536,7 @@ func main() {
 		// 	ctx := context.Background()
 		// 	ctx = ctxt.SrvDataToContext(ctx, srvData)
 		// 	var cancel context.CancelFunc
-		// 	ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		// 	ctx, cancel = context.WithTimeout(ctx, opts.EnrichTimeout)
 		// 	reqData := state.NewRequestData()
 		// 	respData := state.NewResponseData()
 

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -53,6 +54,12 @@ func (lm LogMiddle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	/* Parse & Enrich */
 
+	// Enrichment can make network fetches, eg OIDC
+	if srvData.EnrichTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, srvData.EnrichTimeout)
+		defer cancel()
+	}
 	reqData.HttpHops = parser.Hops(ctx, reqData, srvData)
 	reqData.AuthOIDC, _, reqData.AuthJwt, reqData.AuthJwtErr = enricher.OIDCInfo(ctx, reqData)
 	if !reqData.AuthOIDC {

@@ -82,7 +82,6 @@ import (
 // - we didn't kick off the the auth flow, we're just downstream of an IAP that did. Infer that from the presence of IdToken (remember that non-OIDC will just have a JWT in :Auth, with permission claims)
 //   - IdToken existing means it was an OIDC flow, print that
 // Note: this is now I/O; a network call. Kick of a goroutine to do it (which can then goroutine jwks and userinfo in parallel).
-// - Have a user-programmable timeout.
 // - Wait for completion / deadline before printing - output will come with the timestamps that things happened, just printed a few secs later
 //
 // EG:
