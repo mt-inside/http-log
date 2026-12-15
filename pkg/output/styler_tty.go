@@ -430,15 +430,20 @@ func (s TtyStyler) certChain(chain, verificationPath []*x509.Certificate, system
 		b.Printf("%d: ", i)
 
 		// Decided by membership rather than position: the presented chain can contain extra or misordered certs, which Verify() skips, so the verification path's indices don't line up with it.
-		// TODO: a presented cert might also be installed/provided; would be great to print that too if it's true.
-		if verificationPath != nil && !slices.ContainsFunc(chain, certs[i].Equal) {
-			if systemRoots {
-				b.Print("INSTALLED ")
-			} else {
-				b.Print("PROVIDED ")
-			}
-		} else {
+		presented := verificationPath == nil || slices.ContainsFunc(chain, certs[i].Equal)
+		// A verification path always ends in a trust anchor from the root pool, even if the peer presented it too
+		anchor := verificationPath != nil && i == len(certs)-1
+		poolLabel := "PROVIDED"
+		if systemRoots {
+			poolLabel = "INSTALLED"
+		}
+		switch {
+		case presented && anchor:
+			b.Printf("PRESENTED, %s ", poolLabel)
+		case presented:
 			b.Print("PRESENTED ")
+		default:
+			b.Printf("%s ", poolLabel)
 		}
 
 		// Presented chains are just whatever order the certs came in; flag any that aren't actually the issuer of the previous one.
