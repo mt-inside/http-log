@@ -127,8 +127,8 @@ func (o LogRenderer) JWTSummary(tokenErr error, warning bool, start, end *time.T
 
 	log.Info(
 		"Claims",
-		"start", start.Format(time.RFC3339),
-		"end", end.Format(time.RFC3339),
+		"start", start.UTC().Format(time.RFC3339),
+		"end", end.UTC().Format(time.RFC3339),
 		"id", id,
 		"sub", subject,
 		"iss", issuer,

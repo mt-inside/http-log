@@ -600,7 +600,7 @@ func (tlsErrorCatcher) Write(p []byte) (int, error) {
 		}
 	}
 	// Anything else goes where it would have done, with the timestamp the default logger adds
-	return fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().Format("2006/01/02 15:04:05"), line)
+	return fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().UTC().Format("2006/01/02 15:04:05Z"), line)
 }
 
 func fromHackStore(c net.Conn, log telemetry.Logger) (context.Context, telemetry.Logger) {

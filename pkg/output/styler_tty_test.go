@@ -3,6 +3,7 @@ package output
 import (
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -60,5 +61,18 @@ func TestUrl(t *testing.T) {
 		if res != test.op {
 			t.Errorf("Wrong answer; want: %s, got: %s", test.op, res)
 		}
+	}
+}
+
+func TestTimesAreUTC(t *testing.T) {
+	s := NewTtyStyler(aurora.NewAurora(false))
+	// 08:00 in UTC-8 is 16:00Z
+	tm := time.Date(2020, 1, 2, 8, 0, 0, 0, time.FixedZone("PST", -8*60*60))
+
+	if got, want := s.Timestamp(tm, TimestampAbsolute, nil), "16:00:00Z "; got != want {
+		t.Errorf("Timestamp: got %q, want %q", got, want)
+	}
+	if got, want := s.TimeOkExpired(tm, true), "2020-01-02 16:00:00Z"; got != want {
+		t.Errorf("TimeOkExpired: got %q, want %q", got, want)
 	}
 }

@@ -28,7 +28,7 @@ func New() telemetry.Logger {
 	zCfg.EncoderConfig.EncodeTime = func(t time.Time, enc zapcore.PrimitiveArrayEncoder) {
 		// Ignore the time zap gives us and use our own idea of it, which allows us to emit repeatable logs in tests.
 		// Note that it's not enough to just subtract a start time from $t, as operations in tests can have different durations.
-		enc.AppendString(lg.now().Format("15:04:05"))
+		enc.AppendString(lg.now().UTC().Format("15:04:05Z"))
 	}
 	z, err := zCfg.Build()
 	if err != nil {

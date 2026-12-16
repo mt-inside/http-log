@@ -25,7 +25,9 @@ type TtyStyler struct {
 const (
 	printWidth = 80
 
-	timeFmt = "2006-01-02 15:04:05"
+	// All times are printed in UTC, with a Z suffix to make that obvious
+	dateTimeFmt = "2006-01-02 15:04:05Z"
+	timeFmt     = "15:04:05Z"
 
 	InfoStyle aurora.Color = aurora.BlackFg | aurora.BrightFg
 	FailStyle aurora.Color = aurora.RedFg
@@ -215,7 +217,7 @@ func (s TtyStyler) Timestamp(t time.Time, tsType TimestampType, start *time.Time
 	case TimestampNone:
 		return ""
 	case TimestampAbsolute:
-		return s.Info(t.Format("15:04:05") + " ")
+		return s.Info(t.UTC().Format(timeFmt) + " ")
 	case TimestampRelative:
 		d := t.Sub(*start)
 		return s.Info(d.String() + " ")
@@ -225,20 +227,21 @@ func (s TtyStyler) Timestamp(t time.Time, tsType TimestampType, start *time.Time
 }
 
 func (s TtyStyler) TimeOkExpired(t time.Time, start bool) string {
+	str := t.UTC().Format(dateTimeFmt)
 	if start {
 		if t.After(time.Now()) {
-			return s.Fail(t.Format(timeFmt))
+			return s.Fail(str)
 		} else {
-			return s.Ok(t.Format(timeFmt))
+			return s.Ok(str)
 		}
 	} else {
 		switch {
 		case t.Before(time.Now()):
-			return s.Fail(t.Format(timeFmt))
+			return s.Fail(str)
 		case t.Before(time.Now().Add(240 * time.Hour)):
-			return s.Warn(t.Format(timeFmt))
+			return s.Warn(str)
 		default:
-			return s.Ok(t.Format(timeFmt))
+			return s.Ok(str)
 		}
 	}
 }

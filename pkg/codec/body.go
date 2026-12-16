@@ -23,7 +23,7 @@ func GetBody() map[string]string {
 		"logged":  "ok",
 		"by":      build.Name,
 		"version": build.Version,
-		"at":      time.Now().Format(time.RFC3339Nano),
+		"at":      time.Now().UTC().Format(time.RFC3339Nano),
 		"host":    utils.Hostname(),
 		"ip":      utils.DefaultIP(),
 	}
