@@ -3,7 +3,6 @@ module github.com/mt-inside/http-log
 go 1.27
 
 require (
-	connectrpc.com/connect v1.16.2
 	github.com/aws/aws-lambda-go v1.47.0
 	github.com/davecgh/go-spew v1.1.1
 	github.com/go-logr/logr v1.4.2
@@ -19,7 +18,6 @@ require (
 	github.com/tetratelabs/telemetry v0.8.2
 	go.uber.org/zap v1.27.0
 	golang.org/x/net v0.29.0
-	google.golang.org/protobuf v1.34.2
 )
 
 require (
@@ -34,5 +32,6 @@ require (
 	golang.org/x/exp v0.0.0-20240909161429-701f63a606c0 // indirect
 	golang.org/x/sys v0.25.0 // indirect
 	golang.org/x/text v0.18.0 // indirect
+	google.golang.org/protobuf v1.34.2 // indirect
 	k8s.io/klog/v2 v2.130.1 // indirect
 )
