@@ -52,7 +52,7 @@ func NewTtyRenderer(s TtyStyler, opOpts RendererOpts) TtyRenderer {
 	return TtyRenderer{s: s, opOpts: opOpts}
 }
 
-// ts renders the timestamp that starts a line, including the space that separates it from the rest
+// ts renders the timestamp that starts a line. Styler.Timestamp includes the space that separates it from the rest
 func (o TtyRenderer) ts(t time.Time) string {
 	switch o.opOpts.Timestamps {
 	case "none":
@@ -61,9 +61,9 @@ func (o TtyRenderer) ts(t time.Time) string {
 		if o.connStart.IsZero() {
 			return "" // eg the listening line: there's no connection to be relative to
 		}
-		return o.s.Timestamp(t, TimestampRelative, &o.connStart) + " "
+		return o.s.Timestamp(t, TimestampRelative, &o.connStart)
 	default:
-		return o.s.Timestamp(t, TimestampAbsolute, nil) + " "
+		return o.s.Timestamp(t, TimestampAbsolute, nil)
 	}
 }
 
