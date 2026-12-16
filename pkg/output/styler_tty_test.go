@@ -76,3 +76,26 @@ func TestTimesAreUTC(t *testing.T) {
 		t.Errorf("TimeOkExpired: got %q, want %q", got, want)
 	}
 }
+
+func TestTimestampRelative(t *testing.T) {
+	s := NewTtyStyler(aurora.NewAurora(false))
+	start := time.Date(2020, 1, 2, 8, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{0, "0.000000 "},
+		{1 * time.Microsecond, "0.000001 "},
+		{1499 * time.Nanosecond, "0.000001 "}, // rounded to 1µs
+		{1500 * time.Nanosecond, "0.000002 "},
+		{2968333 * time.Nanosecond, "0.002968 "},
+		{992371977 * time.Nanosecond, "0.992372 "},
+		{12*time.Second + 345678*time.Microsecond, "12.345678 "},
+	}
+	for _, tc := range tests {
+		if got := s.Timestamp(start.Add(tc.d), TimestampRelative, &start); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}

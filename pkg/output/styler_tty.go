@@ -219,8 +219,8 @@ func (s TtyStyler) Timestamp(t time.Time, tsType TimestampType, start *time.Time
 	case TimestampAbsolute:
 		return s.Info(t.UTC().Format(timeFmt) + " ")
 	case TimestampRelative:
-		d := t.Sub(*start)
-		return s.Info(d.String() + " ")
+		// Seconds, to 1µs, without a unit (flag help should say). The width varies past 10s; that's fine
+		return s.Info(fmt.Sprintf("%.6f ", t.Sub(*start).Seconds()))
 	default:
 		panic("bottom")
 	}
