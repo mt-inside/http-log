@@ -3,3 +3,4 @@
 *.rsa*
 sbom-*
 http-log.tar
+/pki/out

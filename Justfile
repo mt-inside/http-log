@@ -16,6 +16,7 @@ LD_RELEASE := "-ldflags \"-X 'github.com/mt-inside/http-log/internal/build.Versi
 LD_STATIC := "-ldflags \"-X 'github.com/mt-inside/http-log/internal/build.Version=" + TAGD + "' -linkmode external -extldflags '-static'\""
 MELANGE := "melange"
 APKO    := "apko"
+PKI     := "pki/out"
 
 tools-install:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
@@ -102,6 +103,10 @@ clean:
 	rm -f htto-log
 	rm -f melange.rsa*
 
+# Generate test TLS and JWT PKIs into pki/out
+pki:
+	./pki/mkpki.sh
+
 run-daemon-image:
 	docker run -ti -p8080:8080 {{GH_REPO}}:{{TAG}}
 
@@ -111,32 +116,24 @@ run-daemon-no-tls *ARGS: test
 	go run {{LD_COMMON}} ./cmd/http-log {{ARGS}}
 
 run-daemon-mtls-jwt *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -k=../print-cert/ssl/server-key.pem -c=../print-cert/ssl/server-cert.pem -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -K=ecdsa -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 
 run-daemon-mtls-jwt-all-summaries *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -k=../print-cert/ssl/server-key.pem -c=../print-cert/ssl/server-cert.pem -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt-all-summaries *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -K=ecdsa -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 
 run-daemon-mtls-jwt-all-fulls *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -k=../print-cert/ssl/server-key.pem -c=../print-cert/ssl/server-cert.pem -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt-all-fulls *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -K=ecdsa -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 
 run-daemon-proxy-mtls-self-sign-jwt-all-summaries *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -n -t -m -b -R -K=ecdsa -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -n -t -m -b -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 run-daemon-proxy-mtls-self-sign-jwt-all-fulls *ARGS: test
-	# FIXME hardcoded path; copy JWT creation stuff from istio-demo-master into mkpki
-	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -N -T -M -B -R -K=ecdsa -C=../print-cert/ssl/client-ca-cert.pem -j=/Users/matt/work/personal/talks/istio-demo-master/41/pki/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -N -T -M -B -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
 
 run-daemon-proxy-backend *ARGS: test
 	go run {{LD_COMMON}} ./cmd/http-log -a localhost:8888 -L -t -M -b -r {{ARGS}}
