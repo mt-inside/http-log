@@ -385,7 +385,7 @@ func main() {
 		ReadTimeout:       opts.ServeTimeout, // Time for reading request headers + body
 		WriteTimeout:      opts.ServeTimeout, // Time for writing response (headers + body)
 		IdleTimeout:       0,                 // Time between requests before the connection is dropped, when keep-alives are used.
-		ErrorLog:          stdlog.New(tlsErrorCatcher{}, "", 0),
+		ErrorLog:          stdlog.New(tlsErrorCatcher{timestamps: opts.Timestamps != "none"}, "", 0),
 		Handler:           utils.Ternary(opts.Http11, loggingMux, h2c.NewHandler(loggingMux, srv2)), // This lib is tres useful. It handles upgrades from h1 using `Upgrade: h2c`, and also makes immediate-h2 work, I guess by spotting the PRI method and hijacking. It even arranges for BaseContext and ConnContext to be called, which I couldn't figure out driving http2 manually
 		// Called when the http server starts listening.
 		// Not called by http2.ServeCon
@@ -568,9 +568,11 @@ func fromHackStoreByAddr(addr string) (context.Context, bool) {
 
 // net/http only reports TLS handshake errors to its ErrorLog, so we catch them there and save them against their connection, to be printed when it closes.
 // The message is logged before ConnState(closed) is called, from the same goroutine.
-type tlsErrorCatcher struct{}
+type tlsErrorCatcher struct {
+	timestamps bool
+}
 
-func (tlsErrorCatcher) Write(p []byte) (int, error) {
+func (c tlsErrorCatcher) Write(p []byte) (int, error) {
 	line := strings.TrimSuffix(string(p), "\n")
 	if rest, ok := strings.CutPrefix(line, "http: TLS handshake error from "); ok {
 		if addr, msg, ok := strings.Cut(rest, ": "); ok {
@@ -583,6 +585,9 @@ func (tlsErrorCatcher) Write(p []byte) (int, error) {
 		}
 	}
 	// Anything else goes where it would have done, with the timestamp the default logger adds
+	if !c.timestamps {
+		return fmt.Fprintln(os.Stderr, line)
+	}
 	return fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().UTC().Format("2006/01/02 15:04:05Z"), line)
 }
 

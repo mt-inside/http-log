@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mt-inside/http-log/pkg/codec"
@@ -49,6 +50,14 @@ func NewTtyRenderer(s TtyStyler, opOpts RendererOpts) TtyRenderer {
 	return TtyRenderer{s, opOpts}
 }
 
+// ts renders the timestamp that starts a line, including the space that separates it from the rest
+func (o TtyRenderer) ts(t time.Time) string {
+	if o.opOpts.Timestamps == "none" {
+		return ""
+	}
+	return o.s.Timestamp(t, TimestampAbsolute, nil) + " "
+}
+
 func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestData, respData *state.ResponseData) {
 	// Print each stage only if it was reached, and say why things stopped if they did
 
@@ -76,8 +85,8 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 		// Printed whatever the output options, because it's where things stopped
 		if reqData.TlsHandshakeErr != nil {
 			fmt.Printf(
-				"%s TLS handshake failed: %s\n",
-				o.s.Timestamp(reqData.TlsHandshakeErrTime, TimestampAbsolute, nil),
+				"%sTLS handshake failed: %s\n",
+				o.ts(reqData.TlsHandshakeErrTime),
 				o.s.Fail(reqData.TlsHandshakeErr.Error()),
 			)
 		}
@@ -90,7 +99,7 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 			if reqData.HttpRequestStarted {
 				msg = "Connection closed after receiving part or all of an invalid HTTP request (net/http answers malformed ones with 400)"
 			}
-			fmt.Printf("%s %s\n", o.s.Timestamp(reqData.TransportCloseTime, TimestampAbsolute, nil), o.s.Warn(msg))
+			fmt.Printf("%s%s\n", o.ts(reqData.TransportCloseTime), o.s.Warn(msg))
 		}
 		return
 	}
@@ -120,8 +129,8 @@ func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestDat
 
 func (o TtyRenderer) ListenInfo(s *state.DaemonData) {
 	fmt.Printf(
-		"%s Listening on %s %s\n",
-		o.s.Timestamp(s.TransportListenTime, TimestampAbsolute, nil),
+		"%sListening on %s %s\n",
+		o.ts(s.TransportListenTime),
 		o.s.Noun(s.TransportListenAddress.Network()),
 		o.s.Addr(s.TransportListenAddress.String()),
 	)
@@ -164,8 +173,8 @@ func (o TtyRenderer) requestNo(r *state.RequestData) string {
 // TransportSummary summarises the TCP connection details
 func (o TtyRenderer) TransportSummary(r *state.RequestData) {
 	fmt.Printf(
-		"%s Connection %s%s %s %s -> %s\n",
-		o.s.Timestamp(r.TransportConnTime, TimestampAbsolute, nil),
+		"%sConnection %s%s %s %s -> %s\n",
+		o.ts(r.TransportConnTime),
 		o.s.Bright(r.TransportConnNo),
 		o.requestNo(r),
 		o.s.Noun(r.TransportRemoteAddress.Network()),
@@ -177,8 +186,8 @@ func (o TtyRenderer) TransportSummary(r *state.RequestData) {
 // TransportFull prints full details on the TCP connection
 func (o TtyRenderer) TransportFull(r *state.RequestData) {
 	fmt.Printf(
-		"%s Connection %s%s\n",
-		o.s.Timestamp(r.TransportConnTime, TimestampAbsolute, nil),
+		"%sConnection %s%s\n",
+		o.ts(r.TransportConnTime),
 		o.s.Bright(r.TransportConnNo),
 		o.requestNo(r),
 	)
@@ -216,8 +225,8 @@ func (o TtyRenderer) TransportFull(r *state.RequestData) {
 func (o TtyRenderer) TLSNegSummary(d *state.RequestData) {
 	// TODO: class indentPrinter, ctor takes a timestamp which is used for indent 0, ?and others?
 	fmt.Printf(
-		"%s TLS negotiation: ServerName %s\n",
-		o.s.Timestamp(d.TlsNegTime, TimestampAbsolute, nil),
+		"%sTLS negotiation: ServerName %s\n",
+		o.ts(d.TlsNegTime),
 		o.s.Addr(d.TlsServerName),
 	)
 }
@@ -239,8 +248,8 @@ func (o TtyRenderer) TLSNegFull(r *state.RequestData, s *state.DaemonData) {
 }
 
 func (o TtyRenderer) tlsAgreedCommon(d *state.RequestData) {
-	fmt.Printf("%s %s sni %s => alpn %s",
-		o.s.Timestamp(d.TlsAgreedTime, TimestampAbsolute, nil),
+	fmt.Printf("%s%s sni %s => alpn %s",
+		o.ts(d.TlsAgreedTime),
 		o.s.Noun(tls.VersionName(d.TlsAgreedVersion)),
 		o.s.Addr(d.TlsServerName),
 		o.s.Noun(d.TlsAgreedALPN),
@@ -277,8 +286,8 @@ func (o TtyRenderer) TLSAgreedFull(r *state.RequestData, s *state.DaemonData) {
 // HeadSummary summarises the application-layer request header
 func (o TtyRenderer) HeadSummary(d *state.RequestData) {
 	fmt.Printf(
-		"%s HTTP/%s %s %s %s by %s (%s headers, %s cookie values)\n",
-		o.s.Timestamp(d.HttpRequestTime, TimestampAbsolute, nil),
+		"%sHTTP/%s %s %s %s by %s (%s headers, %s cookie values)\n",
+		o.ts(d.HttpRequestTime),
 		o.s.Noun(d.HttpProtocolVersion),
 		o.s.Verb(d.HttpMethod),
 		o.s.Addr(d.HttpHost),
@@ -290,8 +299,8 @@ func (o TtyRenderer) HeadSummary(d *state.RequestData) {
 	)
 
 	if d.AuthJwt != nil {
-		fmt.Printf("%s %s [valid? %s]\n",
-			o.s.Timestamp(d.HttpRequestTime, TimestampAbsolute, nil),
+		fmt.Printf("%s%s [valid? %s]\n",
+			o.ts(d.HttpRequestTime),
 			o.s.JWTSummary(d.AuthJwt),
 			o.s.YesError(d.AuthJwtErr),
 		)
@@ -303,8 +312,8 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 	// TODO: share this fn with header printing in print-cert::responseData.Print
 
 	fmt.Printf(
-		"%s HTTP/%s %s %s %s\n",
-		o.s.Timestamp(d.HttpRequestTime, TimestampAbsolute, nil),
+		"%sHTTP/%s %s %s %s\n",
+		o.ts(d.HttpRequestTime),
 		o.s.Noun(d.HttpProtocolVersion),
 		o.s.Verb(d.HttpMethod),
 		o.s.Addr(d.HttpHost),
@@ -351,7 +360,7 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 	}
 
 	if d.AuthJwt != nil {
-		fmt.Printf("%s %s\n", o.s.Timestamp(d.HttpRequestTime, TimestampAbsolute, nil), o.s.JWTSummary(d.AuthJwt))
+		fmt.Printf("%s%s\n", o.ts(d.HttpRequestTime), o.s.JWTSummary(d.AuthJwt))
 
 		// TODO: move these bits into an styler::JWTFull (which calls JWTSummary).
 		// - here, and the above JWTSummary call site should call JWTFull
@@ -364,7 +373,7 @@ func (o TtyRenderer) HeadFull(d *state.RequestData) {
 	}
 
 	if d.AuthOIDC {
-		fmt.Printf("%s OIDC\n", o.s.Timestamp(d.HttpRequestTime, TimestampAbsolute, nil))
+		fmt.Printf("%sOIDC\n", o.ts(d.HttpRequestTime))
 		fmt.Printf("\tDiscovery: IdToken sig algos %s; Supported claims %s\n", o.s.List(d.AuthOIDCDiscoSupportedSigs, NounStyle), o.s.Number(len(d.AuthOIDCDiscoSupportedClaims)))
 		fmt.Printf("\tExtra Userinfo (%s/%s): %s\n", o.s.Number(len(d.AuthOIDCUserinfo)), o.s.Number(len(d.AuthOIDCDiscoSupportedClaims)), o.s.Map(d.AuthOIDCUserinfo, NounStyle))
 	}
@@ -375,8 +384,8 @@ func (o TtyRenderer) bodyCommon(r *state.RequestData) bool {
 	fmt.Printf("Body read ok: %s\n", o.s.YesError(r.HttpBodyErr))
 
 	fmt.Printf(
-		"%s HTTP request body: alleged %s bytes of %s, actual length read %s\n",
-		o.s.Timestamp(r.HttpBodyTime, TimestampAbsolute, nil),
+		"%sHTTP request body: alleged %s bytes of %s, actual length read %s\n",
+		o.ts(r.HttpBodyTime),
 		o.s.Bright(r.HttpContentLength),
 		o.s.Noun(r.HttpContentType),
 		o.s.Bright(r.HttpBodyLen),
@@ -429,7 +438,7 @@ func (o TtyRenderer) BodyFull(r *state.RequestData) {
 // passthrough prints what happened when passing the request upstream, if we did
 func (o TtyRenderer) passthrough(r *state.ResponseData, full bool) {
 	if r.PassthroughURL != nil {
-		fmt.Printf("%s Proxy to %s", o.s.Timestamp(r.ProxyRequestTime, TimestampAbsolute, nil), o.s.Noun(r.PassthroughURL.String()))
+		fmt.Printf("%sProxy to %s", o.ts(r.ProxyRequestTime), o.s.Noun(r.PassthroughURL.String()))
 		if r.PassthroughErr == nil {
 			fmt.Print(" (response is forwarded)")
 		}
@@ -450,8 +459,8 @@ func (o TtyRenderer) passthrough(r *state.ResponseData, full bool) {
 func (o TtyRenderer) ResponseSummary(r *state.ResponseData) {
 	o.passthrough(r, false)
 	fmt.Printf(
-		"%s Responding with %s\n",
-		o.s.Timestamp(r.HttpHeaderTime, TimestampAbsolute, nil),
+		"%sResponding with %s\n",
+		o.ts(r.HttpHeaderTime),
 		o.s.Noun(fmt.Sprintf("%d %s", r.HttpStatusCode, http.StatusText(r.HttpStatusCode))),
 	)
 	// - Don't give any more info about connection to upstream and its response; use print-cert if you wanna do that
@@ -459,14 +468,14 @@ func (o TtyRenderer) ResponseSummary(r *state.ResponseData) {
 func (o TtyRenderer) ResponseFull(r *state.ResponseData) {
 	o.passthrough(r, true)
 	fmt.Printf(
-		"%s Responding with %s\n",
-		o.s.Timestamp(r.HttpHeaderTime, TimestampAbsolute, nil),
+		"%sResponding with %s\n",
+		o.ts(r.HttpHeaderTime),
 		o.s.Noun(fmt.Sprintf("%d %s", r.HttpStatusCode, http.StatusText(r.HttpStatusCode))),
 	)
 	if !r.HttpBodyTime.IsZero() { // Not recorded for error responses
 		fmt.Printf(
-			"%s HTTP response body: attempting %s bytes of %s, actual length written %s\n",
-			o.s.Timestamp(r.HttpBodyTime, TimestampAbsolute, nil),
+			"%sHTTP response body: attempting %s bytes of %s, actual length written %s\n",
+			o.ts(r.HttpBodyTime),
 			o.s.Bright(r.HttpContentLength),
 			o.s.Noun(r.HttpContentType),
 			o.s.Bright(r.HttpBodyLen),

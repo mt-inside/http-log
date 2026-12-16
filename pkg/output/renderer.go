@@ -15,6 +15,8 @@ type RendererOpts struct {
 	BodyFull           bool `short:"B" long:"body-full" description:"Print full HTTP request body"`
 	ResponseSummary    bool `short:"r" long:"response" description:"Print summary of HTTP response"`
 	ResponseFull       bool `short:"R" long:"response-full" description:"Print full information about HTTP response"`
+
+	Timestamps string `long:"timestamps" description:"Print timestamps: abs (UTC time of day), or none" choice:"abs" choice:"none" default:"abs"` //nolint:staticcheck // SA5008: go-flags takes repeated choice tags
 }
 
 type Renderer interface {
