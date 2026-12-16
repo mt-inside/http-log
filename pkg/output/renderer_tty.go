@@ -43,22 +43,34 @@ import (
 type TtyRenderer struct {
 	s      TtyStyler
 	opOpts RendererOpts
+
+	connStart time.Time // What rel timestamps are relative to; set by Output() on its copy of the renderer
 }
 
 // NewTtyRenderer returns a new outputter than pretty-prints to a tty device
 func NewTtyRenderer(s TtyStyler, opOpts RendererOpts) TtyRenderer {
-	return TtyRenderer{s, opOpts}
+	return TtyRenderer{s: s, opOpts: opOpts}
 }
 
 // ts renders the timestamp that starts a line, including the space that separates it from the rest
 func (o TtyRenderer) ts(t time.Time) string {
-	if o.opOpts.Timestamps == "none" {
+	switch o.opOpts.Timestamps {
+	case "none":
 		return ""
+	case "rel":
+		if o.connStart.IsZero() {
+			return "" // eg the listening line: there's no connection to be relative to
+		}
+		return o.s.Timestamp(t, TimestampRelative, &o.connStart) + " "
+	default:
+		return o.s.Timestamp(t, TimestampAbsolute, nil) + " "
 	}
-	return o.s.Timestamp(t, TimestampAbsolute, nil) + " "
 }
 
 func (o TtyRenderer) Output(srvData *state.DaemonData, reqData *state.RequestData, respData *state.ResponseData) {
+	// o is a copy (value receiver), so this doesn't affect other connections. Each request's data is copied from its connection's, so this is the same for every request on a connection.
+	o.connStart = reqData.TransportConnTime
+
 	// Print each stage only if it was reached, and say why things stopped if they did
 
 	if o.opOpts.ConnectionSummary {
