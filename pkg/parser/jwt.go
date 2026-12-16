@@ -42,30 +42,9 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 		}
 
 		// Now try to parse it to see if it's a JWT (rather than some other kind of token, eg be a cloud access token for OIDC endpoints)
-
-		parser := jwt.NewParser()
-
-		if validateKey != nil {
-			token, tokenErr = parser.ParseWithClaims(
-				str,
-				&jwt.MapClaims{},
-				func(token *jwt.Token) (any, error) { return validateKey, nil },
-			)
-		} else {
-			// We have no key to verify the signature, so we have to use this function (keyFunc can't be nil in the others).
-			// This is a subset of Parse[WithClaims], which does not verify the signature (fine), but also doesn't validate the core claims, so we do that ourselves.
-			token, _, tokenErr = parser.ParseUnverified(
-				str,
-				&jwt.MapClaims{},
-			)
-			if tokenErr == nil {
-				tokenErr = jwt.NewValidator().Validate(token.Claims)
-			}
-		}
-		if errors.Is(tokenErr, jwt.ErrTokenMalformed) {
+		token, tokenErr = JWTString(str, validateKey)
+		if token == nil {
 			// It's not a JWT in this location, keep looking in the others
-			// fmt.Println("Token wasn't a JWT")
-			token = nil // Kinda horrible, but we're ok with errors (like expired), so even in the presence of an error we still deref the token. Thus we need to nil the token out (this is checked for later) in the cases the token struct isn't valid
 			continue
 		}
 
@@ -77,19 +56,30 @@ func JWT(ctx context.Context, r *http.Request, validateKey crypto.PublicKey) (to
 	return
 }
 
-func JWTNoSignature(str string) (token *jwt.Token, tokenErr error) {
+// JWTString parses str as a JWT. If it is one, token is returned even if it's invalid (eg it's expired), with the reason in tokenErr. If it's not, token is nil.
+// If validateKey is nil, the signature isn't checked, but the claims (exp, nbf, etc) still are.
+func JWTString(str string, validateKey crypto.PublicKey) (token *jwt.Token, tokenErr error) {
 	parser := jwt.NewParser()
 
-	// We have no key to verify the signature, so we can only parse it and validate the claims (exp, nbf, etc)
-	// If it's a JWT, token is returned even if the claims are invalid (eg it's expired). If it's not, token is nil
-	token, _, tokenErr = parser.ParseUnverified(
-		str,
-		&jwt.MapClaims{},
-	)
+	if validateKey != nil {
+		token, tokenErr = parser.ParseWithClaims(
+			str,
+			&jwt.MapClaims{},
+			func(token *jwt.Token) (any, error) { return validateKey, nil },
+		)
+	} else {
+		// We have no key to verify the signature, so we have to use this function (keyFunc can't be nil in the others).
+		// This is a subset of Parse[WithClaims], which does not verify the signature (fine), but also doesn't validate the core claims, so we do that ourselves.
+		token, _, tokenErr = parser.ParseUnverified(
+			str,
+			&jwt.MapClaims{},
+		)
+		if tokenErr == nil {
+			tokenErr = jwt.NewValidator().Validate(token.Claims)
+		}
+	}
 	if errors.Is(tokenErr, jwt.ErrTokenMalformed) {
-		token = nil // ParseUnverified can return a partially-filled token
-	} else if tokenErr == nil {
-		tokenErr = jwt.NewValidator().Validate(token.Claims)
+		token = nil // Parse* can return a partially-filled token
 	}
 
 	return

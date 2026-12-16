@@ -35,7 +35,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -52,8 +51,6 @@ import (
 	"github.com/tetratelabs/telemetry/scope"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
-
-	"github.com/mt-inside/go-jwks"
 
 	"github.com/mt-inside/http-log/internal/build"
 	"github.com/mt-inside/http-log/internal/ctxt"
@@ -315,26 +312,12 @@ func main() {
 	}
 
 	if opts.JWTValidatePath != "" {
-		bytes, err := os.ReadFile(opts.JWTValidatePath)
+		var warning string
+		var err error
+		srvData.AuthJwtValidateKey, warning, err = codec.LoadJWTValidationKey(opts.JWTValidatePath)
 		b.Unwrap(err)
-		switch filepath.Ext(opts.JWTValidatePath) {
-		case ".jwks":
-			keys, err := jwks.JWKS2KeysMap(bytes)
-			b.Unwrap(err)
-			for kid, key := range keys {
-				srvData.AuthJwtValidateKey = key
-				if len(keys) > 1 {
-					b.PrintWarn(fmt.Sprintf("JWKS contains >1 key; randomly using key id %s", kid))
-				}
-				break
-			}
-		case ".jwk":
-			key, err := jwks.JWK2Key(bytes)
-			b.Unwrap(err)
-			srvData.AuthJwtValidateKey = key
-		default:
-			srvData.AuthJwtValidateKey, err = codec.ParsePublicKey(bytes)
-			b.Unwrap(err)
+		if warning != "" {
+			b.PrintWarn(warning)
 		}
 	}
 
