@@ -287,6 +287,11 @@ func (o TtyRenderer) TLSAgreedFull(r *state.RequestData, s *state.DaemonData) {
 	o.tlsAgreedCommon(r)
 
 	fmt.Printf("; cypher suite %s", o.s.Noun(tls.CipherSuiteName(r.TlsAgreedCipherSuite)))
+	kex := ""
+	if r.TlsAgreedCurveID != 0 {
+		kex = r.TlsAgreedCurveID.String()
+	}
+	fmt.Printf("; key exchange %s", o.s.Noun(kex))
 	fmt.Println()
 
 	if len(r.TlsClientCerts) > 0 {

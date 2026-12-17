@@ -27,5 +27,6 @@ func TlsConnectionState(cs *tls.ConnectionState, d *state.RequestData) {
 	d.TlsClientCerts = cs.PeerCertificates
 	d.TlsAgreedVersion = cs.Version
 	d.TlsAgreedCipherSuite = cs.CipherSuite
+	d.TlsAgreedCurveID = cs.CurveID
 	d.TlsAgreedALPN = cs.NegotiatedProtocol
 }

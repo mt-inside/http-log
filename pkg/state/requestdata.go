@@ -37,6 +37,7 @@ type RequestData struct {
 	TlsAgreedTime        time.Time
 	TlsAgreedVersion     uint16
 	TlsAgreedCipherSuite uint16
+	TlsAgreedCurveID     tls.CurveID // Key exchange mechanism; 0 if not (EC)DHE, eg TLS 1.2 RSA key exchange
 	TlsAgreedALPN        string
 
 	TlsHandshakeErrTime time.Time

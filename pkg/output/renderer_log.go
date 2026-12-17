@@ -89,6 +89,11 @@ func (o LogRenderer) TLSFull(cs *tls.ConnectionState, clientCa *x509.Certificate
 
 	log := o.log.WithName("TLS")
 	log.Info("Agreed", "symmetric cipher suite", cs.CipherSuite)
+	kex := ""
+	if cs.CurveID != 0 {
+		kex = cs.CurveID.String()
+	}
+	log.Info("Agreed", "key exchange", kex)
 
 	// TODO log full client cert chain
 }
