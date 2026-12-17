@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -153,6 +154,37 @@ func genCertPair(ctx context.Context, settings *x509.Certificate, parent *tls.Ce
 		}
 
 		certBytes, err = x509.CreateCertificate(rand.Reader, settings, signerSettings, pubKey, signerKey)
+		if err != nil {
+			return nil, err
+		}
+
+	case "mldsa":
+		log.Debug("Generating keypair", "algo", "mldsa")
+
+		key, err := mldsa.GenerateKey(mldsa.MLDSA44()) // Smallest parameter set; same as crypto/tls/generate_cert.go
+		if err != nil {
+			return nil, err
+		}
+
+		keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return nil, err
+		}
+		err = pem.Encode(keyPem, &pem.Block{
+			Type:  "PRIVATE KEY",
+			Bytes: keyBytes,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		// Self-signing?
+		if parent == nil {
+			signerKey = key
+			signerSettings = settings
+		}
+
+		certBytes, err = x509.CreateCertificate(rand.Reader, settings, signerSettings, key.PublicKey(), signerKey)
 		if err != nil {
 			return nil, err
 		}
