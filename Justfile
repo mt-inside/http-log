@@ -18,7 +18,7 @@ MELANGE := "melange"
 APKO    := "apko"
 PKI     := "pki/out"
 # Which of the generated PKIs to use; override eg `just TLS_ALGO=mldsa65 JWT_ALG=ml-dsa-65 run-daemon-mtls-jwt`
-TLS_ALGO := "ecdsa-p384" # rsa, ecdsa-p384, ed25519, mldsa65, mixed (rsa root, ecdsa-p384 intermediate, mldsa65 leaf)
+TLS_ALGO := "mixed" # rsa, ecdsa-p384, ed25519, mldsa65, mixed (rsa root, ecdsa-p384 intermediate, mldsa65 leaf)
 JWT_ALG  := "rs256"      # rs256, es384, eddsa, ml-dsa-65
 PKI_TLS  := PKI + "/tls/" + TLS_ALGO
 PKI_JWT  := PKI + "/jwt/" + JWT_ALG
