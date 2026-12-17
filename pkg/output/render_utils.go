@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"fmt"
 	"net"
@@ -26,6 +27,8 @@ func PublicKeyInfo(key crypto.PublicKey) string {
 		return fmt.Sprintf("ECDSA:%s", pubKey.Params().Name) // private and public are same; it's a fundamental property of the curve, implied by the curve name. That's /technically/ the curve size (whatever that means)
 	case ed25519.PublicKey:
 		return fmt.Sprintf("Ed25519(%d)", ed25519.PrivateKeySize*8) // Constant size
+	case *mldsa.PublicKey:
+		return pubKey.Parameters().String() // eg ML-DSA-44. Private key is always a 32-byte seed; the strength is determined by the parameter set, which is in the name
 	case *ecdh.PrivateKey:
 		return fmt.Sprintf("ECDH:%s", pubKey.Curve())
 	default:
