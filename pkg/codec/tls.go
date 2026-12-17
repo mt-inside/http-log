@@ -1,3 +1,39 @@
+// The independent cryptographic settings of a TLS 1.3 connection, which are easy to conflate.
+//
+// | # | Setting                                       | What it does                                                                | Chosen by                                                   | Examples                                                 | Go / here                                                                    |
+// |---|-----------------------------------------------|-----------------------------------------------------------------------------|-------------------------------------------------------------|----------------------------------------------------------|------------------------------------------------------------------------------|
+// | 1 | Key exchange ("group"; historically "curve")  | Agrees a shared secret without sending it. Fresh per connection             | Client offers (supported_groups), server picks              | X25519, P-256, X25519MLKEM768                            | tls.CurveID; TlsNegGroups, TlsAgreedCurveID                                  |
+// | 2 | Cert key type                                 | Long-lived key pair whose public half is in the leaf cert. Proves identity  | Whoever made the cert                                       | RSA:2048, ECDSA:P-384, Ed25519, ML-DSA:65                | cert.PublicKeyAlgorithm; output.PublicKeyInfo                                |
+// | 3 | Handshake signature scheme                    | Signs the handshake with that key (CertificateVerify), proving possession   | Client offers (signature_algorithms), server picks one its  | ecdsa_secp384r1_sha384, rsa_pss_rsae_sha256, ed25519,    | tls.SignatureScheme; TlsNegSignatureSchemes. The agreed one isn't exposed by |
+// |   |                                               | Key type + hash + padding                                                   | key can make                                                | mldsa65                                                  | crypto/tls, so it's inferred: HandshakeSignatureSchemes                      |
+// | 4 | Cert signature algorithm                      | The issuer's signature on each cert in the chain. Depends on the ISSUER's   | The CA, at issuance                                         | ECDSA-SHA384, SHA256-RSA, ML-DSA-65                      | cert.SignatureAlgorithm; "sig ..." in chain output                           |
+// |   |                                               | key, not the cert's own                                                     |                                                             |                                                          |                                                                              |
+// | 5 | Cipher suite                                  | Symmetric encryption of application data (AEAD), plus the hash HKDF uses to | Client offers, server picks                                 | TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256     | ConnectionState.CipherSuite; TlsAgreedCipherSuite, IsTLS13CipherSuite        |
+// |   |                                               | derive keys from the shared secret                                          |                                                             |                                                          |                                                                              |
+// | 6 | Protocol version                              | Decides what all the others mean                                            | Negotiated                                                  | TLS 1.2, TLS 1.3                                         | ConnectionState.Version; TlsAgreedVersion                                    |
+//
+//	ClientHello: versions, cipher suites, groups (+ key shares), signature schemes, SNI, ALPN
+//	ServerHello: picks version, cipher suite, group  --> (1) key exchange --> shared secret --HKDF, (5)'s hash--> symmetric keys
+//	Certificate: leaf + intermediates                --> (2) key type, (4) signed by issuers
+//	CertificateVerify: signs the handshake           --> (3) signature scheme
+//	Application data: encrypted with (5)'s AEAD
+//
+// Notes:
+//   - mTLS: 2-4 apply again to the client's cert, independently (it can be a different key type).
+//   - "Curve" means two unrelated things: a P-384 cert key (2) and P-384 key exchange (1). In TLS 1.3 the cert key only signs, never encrypts;
+//     eg an ECDSA:P-384 cert commonly gets X25519MLKEM768 key exchange and TLS_AES_128_GCM_SHA256.
+//   - A chain can mix algorithms (see pki/out/tls/mixed): RSA root -> ECDSA intermediate -> ML-DSA leaf. 4 changes at each link; 3 follows the leaf's key.
+//   - TLS 1.2 differs:
+//      - Cipher suites bundle everything: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 = ECDHE key exchange, RSA cert, AES-128-GCM, SHA-256 (MAC/PRF).
+//        TLS 1.3 suites name only the symmetric part.
+//      - The server's handshake signature is over ServerKeyExchange, not CertificateVerify.
+//      - ECDSA signature schemes aren't bound to the key's curve (a P-384 key can sign ecdsa_secp256r1_sha256); ML-DSA isn't defined.
+//      - TLS_RSA_WITH_* suites have no separate key exchange (CurveID 0): the client encrypts the premaster secret to the cert's RSA key,
+//        so there's no handshake signature and no forward secrecy. Go no longer negotiates them by default.
+//   - Post-quantum: key exchange (1) protects secrecy, and recorded traffic can be decrypted later, hence hybrid ML-KEM being the default already.
+//     Signatures (2-4) protect identity, which only has to resist quantum attack at connection time, so ML-DSA certs are less urgent.
+//   - Also negotiated, but not cryptographic choices: SNI (hostname), ALPN (application protocol), session resumption / PSK.
+
 package codec
 
 import (
