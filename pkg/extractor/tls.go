@@ -13,7 +13,7 @@ func TlsClientHello(hi *tls.ClientHelloInfo, d *state.RequestData) {
 	d.TlsServerName = hi.ServerName
 	d.TlsNegVersions = hi.SupportedVersions
 	d.TlsNegSignatureSchemes = hi.SignatureSchemes
-	d.TlsNegCurves = hi.SupportedCurves
+	d.TlsNegGroups = hi.SupportedCurves
 	d.TlsNegCipherSuites = hi.CipherSuites
 	d.TlsNegALPN = hi.SupportedProtos
 }

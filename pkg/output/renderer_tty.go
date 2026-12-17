@@ -254,7 +254,7 @@ func (o TtyRenderer) TLSNegFull(r *state.RequestData, s *state.DaemonData) {
 	fmt.Printf("\tsupported versions: %s\n", o.s.List(utils.Map(r.TlsNegVersions, tls.VersionName), NounStyle))
 	// Underlying public/private key type and size (eg rsa:2048) is irrelevant I guess cause it's just a bytestream to this thing, which is just verifying the signature on it. But it will later have to be parsed and understood to key-exchange the symmetric key?
 	fmt.Printf("\tsupported cert signature types: %s\n", o.s.List(utils.MapToString(r.TlsNegSignatureSchemes), NounStyle))
-	fmt.Printf("\tsupported key exchanges: %s\n", o.s.List(utils.MapToString(r.TlsNegCurves), NounStyle))
+	fmt.Printf("\tsupported key exchanges: %s\n", o.s.List(utils.MapToString(r.TlsNegGroups), NounStyle))
 	fmt.Printf("\tsupported symmetric cypher suites: %s\n", o.s.List(utils.Map(r.TlsNegCipherSuites, tls.CipherSuiteName), NounStyle))
 	fmt.Printf("\tsupported ALPN protos: %s\n", o.s.List(r.TlsNegALPN, NounStyle))
 }

@@ -27,7 +27,7 @@ type RequestData struct {
 	TlsNegServerCert       *tls.Certificate
 	TlsNegVersions         []uint16
 	TlsNegSignatureSchemes []tls.SignatureScheme
-	TlsNegCurves           []tls.CurveID
+	TlsNegGroups           []tls.CurveID // Key exchanges offered (supported_groups, formerly elliptic_curves; hence Go calling them curves)
 	TlsNegCipherSuites     []uint16
 	TlsNegALPN             []string
 
