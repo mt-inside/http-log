@@ -64,9 +64,9 @@ func (o LogRenderer) TLSNegFull(hi *tls.ClientHelloInfo) {
 
 	log := o.log.WithName("TLS")
 	log.Info("Supported", "versions", utils.Map(hi.SupportedVersions, tls.VersionName))
-	log.Info("Supported", "cert types", utils.MapToString(hi.SignatureSchemes))
+	log.Info("Supported", "signature schemes (handshake & cert)", utils.MapToString(hi.SignatureSchemes))
 	log.Info("Supported", "key exchanges", utils.MapToString(hi.SupportedCurves))
-	log.Info("Supported", "symmetric cypher suites", utils.Map(hi.CipherSuites, tls.CipherSuiteName))
+	log.Info("Supported", "cypher suites", utils.Map(hi.CipherSuites, tls.CipherSuiteName))
 	log.Info("Supported", "ALPN protocols", hi.SupportedProtos)
 }
 
@@ -88,7 +88,7 @@ func (o LogRenderer) TLSFull(cs *tls.ConnectionState, clientCa *x509.Certificate
 	o.TLSSummary(cs, clientCa)
 
 	log := o.log.WithName("TLS")
-	log.Info("Agreed", "symmetric cipher suite", cs.CipherSuite)
+	log.Info("Agreed", "cypher suite", tls.CipherSuiteName(cs.CipherSuite))
 	kex := ""
 	if cs.CurveID != 0 {
 		kex = cs.CurveID.String()
