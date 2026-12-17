@@ -3,6 +3,7 @@
 #
 # out/tls/<algo>: server and client hierarchies, each root CA -> intermediate CA -> leaf, all with <algo> keys
 #   algos: rsa (2048-bit), ecdsa-p384, ed25519, mldsa65
+# out/tls/mixed: the same, but with an rsa root CA, ecdsa-p384 intermediate CA, and mldsa65 leaf
 #   server-cert.pem is valid for example.com, localhost, 127.0.0.1, ::1
 #   *-cert-bundle.pem is leaf + intermediate, ie what to serve/present
 # out/jwt/<alg>: a signing key for JWS alg <alg>, its public key as PEM and JWKS, and some tokens
@@ -63,8 +64,9 @@ tls_algo() {
 	esac
 }
 
-# $1: name, $2: CN
+# $1: name, $2: CN, $3: TLS algo
 root_ca() {
+	tls_algo "$3"
 	$OPENSSL req -x509 "${NEWKEY[@]}" ${DIGEST[@]+"${DIGEST[@]}"} -noenc -days $CA_DAYS \
 		-subj "/O=http-log test/CN=$2" \
 		-addext "basicConstraints=critical,CA:TRUE" \
@@ -72,32 +74,35 @@ root_ca() {
 		-keyout "$1-key.pem" -out "$1-cert.pem" 2>/dev/null
 }
 
-# $1: name, $2: CN, $3: issuer name, $4: days, $5: extensions
+# $1: name, $2: CN, $3: TLS algo, $4: issuer name, $5: issuer's TLS algo, $6: days, $7: extensions
 issue() {
+	tls_algo "$5"
+	local digest=(${DIGEST[@]+"${DIGEST[@]}"}) # The issuer's key makes the signature, so its algo determines the hash
+	tls_algo "$3"
 	$OPENSSL req -new "${NEWKEY[@]}" -noenc \
 		-subj "/O=http-log test/CN=$2" \
 		-keyout "$1-key.pem" -out "$1-csr.pem" 2>/dev/null
-	$OPENSSL x509 -req ${DIGEST[@]+"${DIGEST[@]}"} -in "$1-csr.pem" -CA "$3-cert.pem" -CAkey "$3-key.pem" -CAcreateserial -days "$4" \
-		-extfile <(printf '%b' "$5") -out "$1-cert.pem" 2>/dev/null
+	$OPENSSL x509 -req ${digest[@]+"${digest[@]}"} -in "$1-csr.pem" -CA "$4-cert.pem" -CAkey "$4-key.pem" -CAcreateserial -days "$6" \
+		-extfile <(printf '%b' "$7") -out "$1-cert.pem" 2>/dev/null
 	rm "$1-csr.pem"
 }
 
 INT_EXT='basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n'
 
-for algo in rsa ecdsa-p384 ed25519 mldsa65; do
-	[[ $algo == mldsa* && $HAVE_MLDSA == false ]] && continue
-	tls_algo $algo
-	mkdir out/tls/$algo
-	pushd out/tls/$algo >/dev/null
+# Makes server and client hierarchies in out/tls/$1, with keys of TLS algo $2 for the root CA, $3 for the intermediate CA, and $4 for the leaf
+tls_pki() {
+	local dir=$1 root=$2 int=$3 leaf=$4
+	mkdir out/tls/$dir
+	pushd out/tls/$dir >/dev/null
 
-	root_ca server-ca "Test Server Root CA ($algo)"
-	issue server-int "Test Server Intermediate CA ($algo)" server-ca $CA_DAYS "$INT_EXT"
-	issue server "Test Server ($algo)" server-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:example.com,DNS:localhost,IP:127.0.0.1,IP:::1\n'
+	root_ca server-ca "Test Server Root CA ($dir)" $root
+	issue server-int "Test Server Intermediate CA ($dir)" $int server-ca $root $CA_DAYS "$INT_EXT"
+	issue server "Test Server ($dir)" $leaf server-int $int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:example.com,DNS:localhost,IP:127.0.0.1,IP:::1\n'
 	cat server-cert.pem server-int-cert.pem >server-cert-bundle.pem
 
-	root_ca client-ca "Test Client Root CA ($algo)"
-	issue client-int "Test Client Intermediate CA ($algo)" client-ca $CA_DAYS "$INT_EXT"
-	issue client "Test Client ($algo)" client-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=email:test-client@example.com,URI:spiffe://example.com/test-client\n'
+	root_ca client-ca "Test Client Root CA ($dir)" $root
+	issue client-int "Test Client Intermediate CA ($dir)" $int client-ca $root $CA_DAYS "$INT_EXT"
+	issue client "Test Client ($dir)" $leaf client-int $int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=email:test-client@example.com,URI:spiffe://example.com/test-client\n'
 	cat client-cert.pem client-int-cert.pem >client-cert-bundle.pem
 
 	rm -f ./*.srl
@@ -105,7 +110,15 @@ for algo in rsa ecdsa-p384 ed25519 mldsa65; do
 	$OPENSSL verify -CAfile client-ca-cert.pem -untrusted client-int-cert.pem client-cert.pem >/dev/null
 
 	popd >/dev/null
+}
+
+for algo in rsa ecdsa-p384 ed25519 mldsa65; do
+	[[ $algo == mldsa* && $HAVE_MLDSA == false ]] && continue
+	tls_pki $algo $algo $algo $algo
 done
+if [[ $HAVE_MLDSA == true ]]; then
+	tls_pki mixed rsa ecdsa-p384 mldsa65
+fi
 
 # ===
 # JWT
