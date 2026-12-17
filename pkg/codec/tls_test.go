@@ -1,9 +1,14 @@
 package codec
 
 import (
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -158,6 +163,74 @@ func TestGroupChains(t *testing.T) {
 		// Compare by pointer (impostor shares intermediate's CN); render CNs for the failure message
 		if !slices.EqualFunc(got, test.want, slices.Equal) {
 			t.Errorf("%s: want %v, got %v", test.name, cns(test.want), cns(got))
+		}
+	}
+}
+
+func TestHandshakeSignatureSchemes(t *testing.T) {
+	mustKey := func(k any, err error) any {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	rsa1024 := &mustKey(rsa.GenerateKey(rand.Reader, 1024)).(*rsa.PrivateKey).PublicKey
+	rsa2048 := &mustKey(rsa.GenerateKey(rand.Reader, 2048)).(*rsa.PrivateKey).PublicKey
+	p384 := &mustKey(ecdsa.GenerateKey(elliptic.P384(), rand.Reader)).(*ecdsa.PrivateKey).PublicKey
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsa65 := mustKey(mldsa.GenerateKey(mldsa.MLDSA65())).(*mldsa.PrivateKey).PublicKey()
+
+	tls13PSS := []tls.SignatureScheme{tls.PSSWithSHA256, tls.PSSWithSHA384, tls.PSSWithSHA512}
+	tls12RSA := append(slices.Clone(tls13PSS), tls.PKCS1WithSHA256, tls.PKCS1WithSHA384, tls.PKCS1WithSHA512)
+	tls12ECDSA := []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.ECDSAWithP384AndSHA384, tls.ECDSAWithP521AndSHA512}
+
+	cases := []struct {
+		name string
+		vers uint16
+		pub  crypto.PublicKey
+		want []tls.SignatureScheme
+	}{
+		{"1.3 RSA: PSS only", tls.VersionTLS13, rsa2048, tls13PSS},
+		{"1.3 RSA-1024: too small for PSS-SHA512", tls.VersionTLS13, rsa1024, tls13PSS[:2]},
+		{"1.3 ECDSA: bound to curve", tls.VersionTLS13, p384, []tls.SignatureScheme{tls.ECDSAWithP384AndSHA384}},
+		{"1.3 Ed25519", tls.VersionTLS13, edPub, []tls.SignatureScheme{tls.Ed25519}},
+		{"1.3 ML-DSA", tls.VersionTLS13, mldsa65, []tls.SignatureScheme{tls.MLDSA65}},
+		{"1.2 RSA: PSS and PKCS1", tls.VersionTLS12, rsa2048, tls12RSA},
+		{"1.2 ECDSA: any hash", tls.VersionTLS12, p384, tls12ECDSA},
+		{"1.2 Ed25519", tls.VersionTLS12, edPub, []tls.SignatureScheme{tls.Ed25519}},
+		{"1.2 ML-DSA: not defined", tls.VersionTLS12, mldsa65, nil},
+		{"1.1: no negotiation", tls.VersionTLS11, rsa2048, nil},
+		{"non-signing key", tls.VersionTLS13, "not a key", nil},
+	}
+	for _, c := range cases {
+		if got := HandshakeSignatureSchemes(c.vers, c.pub); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	// Inference picks the peer's first preference that the key can make, which is what crypto/tls does
+	inferCases := []struct {
+		name    string
+		vers    uint16
+		pub     crypto.PublicKey
+		offered []tls.SignatureScheme
+		want    tls.SignatureScheme
+		wantOk  bool
+	}{
+		{"peer prefers PSS-SHA384", tls.VersionTLS13, rsa2048, []tls.SignatureScheme{tls.Ed25519, tls.PSSWithSHA384, tls.PSSWithSHA256}, tls.PSSWithSHA384, true},
+		{"1.3 skips PKCS1", tls.VersionTLS13, rsa2048, []tls.SignatureScheme{tls.PKCS1WithSHA256, tls.PSSWithSHA512}, tls.PSSWithSHA512, true},
+		{"1.2 allows PKCS1", tls.VersionTLS12, rsa2048, []tls.SignatureScheme{tls.PKCS1WithSHA256, tls.PSSWithSHA512}, tls.PKCS1WithSHA256, true},
+		{"1.3 ECDSA ignores other curves", tls.VersionTLS13, p384, []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.ECDSAWithP384AndSHA384}, tls.ECDSAWithP384AndSHA384, true},
+		{"nothing fits", tls.VersionTLS13, mldsa65, []tls.SignatureScheme{tls.Ed25519, tls.PSSWithSHA256}, 0, false},
+	}
+	for _, c := range inferCases {
+		got, ok := InferHandshakeSignatureScheme(c.vers, c.pub, c.offered)
+		if got != c.want || ok != c.wantOk {
+			t.Errorf("%s: got %v, %v; want %v, %v", c.name, got, ok, c.want, c.wantOk)
 		}
 	}
 }
