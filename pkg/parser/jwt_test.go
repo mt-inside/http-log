@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -34,6 +35,15 @@ func newECKey(t *testing.T) *ecdsa.PrivateKey {
 	return key
 }
 
+func newMLDSAKey(t *testing.T) *mldsa.PrivateKey {
+	t.Helper()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
 func sign(t *testing.T, method jwt.SigningMethod, key any, nbf, exp time.Time) string {
 	t.Helper()
 	str, err := jwt.NewWithClaims(method, jwt.MapClaims{
@@ -51,6 +61,7 @@ func TestJWTString(t *testing.T) {
 	signer := newRSAKey(t)
 	other := newRSAKey(t)
 	ecSigner := newECKey(t)
+	mldsaSigner := newMLDSAKey(t)
 
 	now := time.Now()
 	past, future := now.Add(-time.Hour), now.Add(time.Hour)
@@ -60,6 +71,7 @@ func TestJWTString(t *testing.T) {
 	notYetValid := sign(t, jwt.SigningMethodRS256, signer, future, future.Add(time.Hour))
 	otherSigner := sign(t, jwt.SigningMethodRS256, other, past, future)
 	ecSigned := sign(t, jwt.SigningMethodES256, ecSigner, past, future)
+	mldsaSigned := sign(t, jwt.GetSigningMethod("ML-DSA-44"), mldsaSigner, past, future) // By name, to check registration
 	unsigned := sign(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, past, future)
 
 	tests := []struct {
@@ -79,6 +91,9 @@ func TestJWTString(t *testing.T) {
 		// Key: the signature is checked too
 		{"key, valid", valid, &signer.PublicKey, true, nil},
 		{"key, valid, ecdsa", ecSigned, &ecSigner.PublicKey, true, nil},
+		{"key, valid, mldsa", mldsaSigned, mldsaSigner.PublicKey(), true, nil},
+		{"key, mldsa signed by another key", mldsaSigned, newMLDSAKey(t).PublicKey(), true, jwt.ErrTokenSignatureInvalid},
+		{"key, mldsa signed, key of another type", mldsaSigned, &signer.PublicKey, true, jwt.ErrTokenSignatureInvalid},
 		{"key, expired", expired, &signer.PublicKey, true, jwt.ErrTokenExpired},
 		{"key, not yet valid", notYetValid, &signer.PublicKey, true, jwt.ErrTokenNotValidYet},
 		{"key, signed by another key", otherSigner, &signer.PublicKey, true, jwt.ErrTokenSignatureInvalid},

@@ -35,3 +35,5 @@ require (
 	google.golang.org/protobuf v1.34.2 // indirect
 	k8s.io/klog/v2 v2.130.1 // indirect
 )
+
+replace github.com/mt-inside/go-jwks => ../go-jwks

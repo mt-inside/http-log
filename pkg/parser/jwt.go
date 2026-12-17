@@ -8,6 +8,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	jwtRequest "github.com/golang-jwt/jwt/v5/request"
+
+	_ "github.com/mt-inside/go-jwks/jwtmldsa" // Registers the ML-DSA algs with golang-jwt
 )
 
 /* This jwt library is bullshit.

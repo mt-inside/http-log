@@ -9,6 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/mt-inside/go-jwks"
+	"github.com/mt-inside/go-jwks/jwtmldsa"
 )
 
 // LoadJWTValidationKey reads a public key for validating JWT signatures. The format is determined by the file extension: .jwks, .jwk, else PEM.
@@ -58,6 +59,9 @@ func JWTSignatureInfo(token *jwt.Token) (sigAlgo, hashAlgo string) {
 		hashAlgo = method.Hash.String()
 		// .CurveBits is in the name, .KeySize is that in bytes
 	case *jwt.SigningMethodEd25519:
+		sigAlgo = method.Alg()
+		hashAlgo = "?"
+	case *jwtmldsa.SigningMethodMLDSA:
 		sigAlgo = method.Alg()
 		hashAlgo = "?"
 	}
