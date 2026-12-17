@@ -17,6 +17,11 @@ LD_STATIC := "-ldflags \"-X 'github.com/mt-inside/http-log/internal/build.Versio
 MELANGE := "melange"
 APKO    := "apko"
 PKI     := "pki/out"
+# Which of the generated PKIs to use; override eg `just TLS_ALGO=mldsa65 JWT_ALG=ml-dsa-65 run-daemon-mtls-jwt`
+TLS_ALGO := "ecdsa-p384" # rsa, ecdsa-p384, ed25519, mldsa65
+JWT_ALG  := "rs256"      # rs256, es384, eddsa, ml-dsa-65
+PKI_TLS  := PKI + "/tls/" + TLS_ALGO
+PKI_JWT  := PKI + "/jwt/" + JWT_ALG
 
 tools-install:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
@@ -103,7 +108,7 @@ clean:
 	rm -f htto-log
 	rm -f melange.rsa*
 
-# Generate test TLS and JWT PKIs into pki/out
+# Generate test TLS and JWT PKIs, for each algo, into pki/out/{tls,jwt}/<algo>
 pki:
 	./pki/mkpki.sh
 
@@ -116,24 +121,24 @@ run-daemon-no-tls *ARGS: test
 	go run {{LD_COMMON}} ./cmd/http-log {{ARGS}}
 
 run-daemon-mtls-jwt *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -k={{PKI_TLS}}/server-key.pem -c={{PKI_TLS}}/server-cert-bundle.pem -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -t -m -b -r -K=ecdsa -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 
 run-daemon-mtls-jwt-all-summaries *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -k={{PKI_TLS}}/server-key.pem -c={{PKI_TLS}}/server-cert-bundle.pem -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt-all-summaries *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -l -n -t -m -b -r -K=ecdsa -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 
 run-daemon-mtls-jwt-all-fulls *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -k={{PKI}}/tls/server-key.pem -c={{PKI}}/tls/server-cert-bundle.pem -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -k={{PKI_TLS}}/server-key.pem -c={{PKI_TLS}}/server-cert-bundle.pem -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 run-daemon-mtls-self-sign-jwt-all-fulls *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -L -N -T -M -B -R -K=ecdsa -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 
 run-daemon-proxy-mtls-self-sign-jwt-all-summaries *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -n -t -m -b -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -n -t -m -b -R -K=ecdsa -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 run-daemon-proxy-mtls-self-sign-jwt-all-fulls *ARGS: test
-	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -N -T -M -B -R -K=ecdsa -C={{PKI}}/tls/client-ca-cert.pem -j={{PKI}}/jwt/public.pem {{ARGS}}
+	go run {{LD_COMMON}} ./cmd/http-log -p http://localhost:8888 -L -N -T -M -B -R -K=ecdsa -C={{PKI_TLS}}/client-ca-cert.pem -j={{PKI_JWT}}/public.pem {{ARGS}}
 
 run-daemon-proxy-backend *ARGS: test
 	go run {{LD_COMMON}} ./cmd/http-log -a localhost:8888 -L -t -M -b -r {{ARGS}}

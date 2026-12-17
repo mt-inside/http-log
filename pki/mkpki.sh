@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Generates throwaway PKIs for testing http-log and print-cert against each other. Re-run to regenerate.
 #
-# out/tls: server and client hierarchies, each root CA -> intermediate CA -> leaf
+# out/tls/<algo>: server and client hierarchies, each root CA -> intermediate CA -> leaf, all with <algo> keys
+#   algos: rsa (2048-bit), ecdsa-p384, ed25519, mldsa65
 #   server-cert.pem is valid for example.com, localhost, 127.0.0.1, ::1
 #   *-cert-bundle.pem is leaf + intermediate, ie what to serve/present
-# out/jwt: an RS256 signing key, its public key as PEM and JWKS, and some tokens
+# out/jwt/<alg>: a signing key for JWS alg <alg>, its public key as PEM and JWKS, and some tokens
+#   algs: rs256, es384, eddsa, ml-dsa-65
 #   valid.jwt, expired.jwt, bad-signature.jwt (signed by a different key)
+#
+# ML-DSA needs OpenSSL 3.5+; with older versions those directories are skipped.
 
 set -euo pipefail
 
@@ -19,12 +23,49 @@ cd "$(dirname "$0")"
 rm -rf out
 mkdir -p out/tls out/jwt
 
+HAVE_MLDSA=true
+if ! $OPENSSL list -signature-algorithms 2>/dev/null | grep -q ML-DSA-65; then
+	HAVE_MLDSA=false
+	echo "WARNING: $($OPENSSL version) doesn't support ML-DSA (needs 3.5+); skipping ML-DSA PKIs" >&2
+fi
+
+# OpenSSL writes ML-DSA private keys as seed + expanded key by default; Go (crypto/x509) only accepts seed-only
+MLDSA_SEED_ONLY=(-provparam ml-dsa.output_formats=seed-only)
+
+b64url() { $OPENSSL base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# ===
+# TLS
+# ===
+
 CA_DAYS=3650
 LEAF_DAYS=825 # macOS rejects longer-lived TLS leaf certs, even from private CAs
 
+# Sets NEWKEY (openssl req args to make a key) and DIGEST (signature hash; empty for algos that specify their own) for TLS algo $1
+tls_algo() {
+	case $1 in
+	rsa)
+		NEWKEY=(-newkey rsa:2048)
+		DIGEST=(-sha256)
+		;;
+	ecdsa-p384)
+		NEWKEY=(-newkey ec -pkeyopt ec_paramgen_curve:P-384)
+		DIGEST=(-sha384)
+		;;
+	ed25519)
+		NEWKEY=(-newkey ed25519)
+		DIGEST=()
+		;;
+	mldsa65)
+		NEWKEY=(-newkey ML-DSA-65 "${MLDSA_SEED_ONLY[@]}")
+		DIGEST=()
+		;;
+	esac
+}
+
 # $1: name, $2: CN
 root_ca() {
-	$OPENSSL req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days $CA_DAYS \
+	$OPENSSL req -x509 "${NEWKEY[@]}" ${DIGEST[@]+"${DIGEST[@]}"} -noenc -days $CA_DAYS \
 		-subj "/O=http-log test/CN=$2" \
 		-addext "basicConstraints=critical,CA:TRUE" \
 		-addext "keyUsage=critical,keyCertSign,cRLSign" \
@@ -33,64 +74,147 @@ root_ca() {
 
 # $1: name, $2: CN, $3: issuer name, $4: days, $5: extensions
 issue() {
-	$OPENSSL req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
+	$OPENSSL req -new "${NEWKEY[@]}" -noenc \
 		-subj "/O=http-log test/CN=$2" \
 		-keyout "$1-key.pem" -out "$1-csr.pem" 2>/dev/null
-	$OPENSSL x509 -req -in "$1-csr.pem" -CA "$3-cert.pem" -CAkey "$3-key.pem" -CAcreateserial -days "$4" \
+	$OPENSSL x509 -req ${DIGEST[@]+"${DIGEST[@]}"} -in "$1-csr.pem" -CA "$3-cert.pem" -CAkey "$3-key.pem" -CAcreateserial -days "$4" \
 		-extfile <(printf '%b' "$5") -out "$1-cert.pem" 2>/dev/null
 	rm "$1-csr.pem"
 }
 
 INT_EXT='basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n'
 
-pushd out/tls >/dev/null
+for algo in rsa ecdsa-p384 ed25519 mldsa65; do
+	[[ $algo == mldsa* && $HAVE_MLDSA == false ]] && continue
+	tls_algo $algo
+	mkdir out/tls/$algo
+	pushd out/tls/$algo >/dev/null
 
-root_ca server-ca "Test Server Root CA"
-issue server-int "Test Server Intermediate CA" server-ca $CA_DAYS "$INT_EXT"
-issue server "Test Server" server-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:example.com,DNS:localhost,IP:127.0.0.1,IP:::1\n'
-cat server-cert.pem server-int-cert.pem >server-cert-bundle.pem
+	root_ca server-ca "Test Server Root CA ($algo)"
+	issue server-int "Test Server Intermediate CA ($algo)" server-ca $CA_DAYS "$INT_EXT"
+	issue server "Test Server ($algo)" server-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:example.com,DNS:localhost,IP:127.0.0.1,IP:::1\n'
+	cat server-cert.pem server-int-cert.pem >server-cert-bundle.pem
 
-root_ca client-ca "Test Client Root CA"
-issue client-int "Test Client Intermediate CA" client-ca $CA_DAYS "$INT_EXT"
-issue client "Test Client" client-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=email:test-client@example.com,URI:spiffe://example.com/test-client\n'
-cat client-cert.pem client-int-cert.pem >client-cert-bundle.pem
+	root_ca client-ca "Test Client Root CA ($algo)"
+	issue client-int "Test Client Intermediate CA ($algo)" client-ca $CA_DAYS "$INT_EXT"
+	issue client "Test Client ($algo)" client-int $LEAF_DAYS 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=email:test-client@example.com,URI:spiffe://example.com/test-client\n'
+	cat client-cert.pem client-int-cert.pem >client-cert-bundle.pem
 
-rm -f ./*.srl
-$OPENSSL verify -CAfile server-ca-cert.pem -untrusted server-int-cert.pem server-cert.pem >/dev/null
-$OPENSSL verify -CAfile client-ca-cert.pem -untrusted client-int-cert.pem client-cert.pem >/dev/null
+	rm -f ./*.srl
+	$OPENSSL verify -CAfile server-ca-cert.pem -untrusted server-int-cert.pem server-cert.pem >/dev/null
+	$OPENSSL verify -CAfile client-ca-cert.pem -untrusted client-int-cert.pem client-cert.pem >/dev/null
 
-popd >/dev/null
+	popd >/dev/null
+done
 
-pushd out/jwt >/dev/null
+# ===
+# JWT
+# ===
 
-b64url() { $OPENSSL base64 -A | tr '+/' '-_' | tr -d '='; }
+# Sets ALG (JWS alg) and GENKEY (openssl genpkey args) for JWT alg directory $1
+jwt_alg() {
+	case $1 in
+	rs256)
+		ALG=RS256
+		GENKEY=(-algorithm RSA -pkeyopt rsa_keygen_bits:2048)
+		;;
+	es384)
+		ALG=ES384
+		GENKEY=(-algorithm EC -pkeyopt ec_paramgen_curve:P-384)
+		;;
+	eddsa)
+		ALG=EdDSA
+		GENKEY=(-algorithm ED25519)
+		;;
+	ml-dsa-65)
+		ALG=ML-DSA-65
+		GENKEY=(-algorithm ML-DSA-65 "${MLDSA_SEED_ONLY[@]}")
+		;;
+	esac
+}
 
-$OPENSSL genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out signing-key.pem 2>/dev/null
-$OPENSSL pkey -in signing-key.pem -pubout -out public.pem
-$OPENSSL genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out other-key.pem 2>/dev/null
+# Signs file $2 with key $1, per $ALG; writes the base64url JWS signature to stdout
+sign() {
+	case $ALG in
+	RS256)
+		$OPENSSL dgst -sha256 -sign "$1" -binary "$2" | b64url
+		;;
+	ES384)
+		# openssl emits a DER SEQUENCE of r and s; JWS wants them raw, each left-padded to 48 bytes (RFC 7518 3.4)
+		$OPENSSL dgst -sha384 -sign "$1" -binary "$2" | $OPENSSL asn1parse -inform DER |
+			awk -F: '/INTEGER/ { printf "%096s", $NF }' | tr ' ' 0 | xxd -r -p | b64url
+		;;
+	EdDSA | ML-DSA-65)
+		# Both sign the message directly; ML-DSA's context is empty by default, as RFC 9964 requires
+		$OPENSSL pkeyutl -sign -rawin -inkey "$1" -in "$2" | b64url
+		;;
+	esac
+}
 
-n=$($OPENSSL rsa -pubin -in public.pem -noout -modulus | cut -d= -f2 | xxd -r -p | b64url)
-e=AQAB # 65537, openssl's default
-# RFC 7638 thumbprint: SHA-256 of the required members, in lexical order, no whitespace
-kid=$(printf '{"e":"%s","kty":"RSA","n":"%s"}' "$e" "$n" | $OPENSSL dgst -sha256 -binary | b64url)
-printf '{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"%s","n":"%s","e":"%s"}]}\n' "$kid" "$n" "$e" >public.jwks
+# Last $1 bytes of public.pem's DER encoding, ie the raw key for the fixed-size types (EC, OKP, AKP)
+raw_pub() { $OPENSSL pkey -pubin -in public.pem -outform DER | tail -c "$1"; }
+
+# Sets JWK_MEMBERS: the RFC 7638 required members of public.pem's JWK, in lexical order, per $ALG
+jwk_members() {
+	case $ALG in
+	RS256)
+		local n
+		n=$($OPENSSL rsa -pubin -in public.pem -noout -modulus | cut -d= -f2 | xxd -r -p | b64url)
+		JWK_MEMBERS=$(printf '"e":"AQAB","kty":"RSA","n":"%s"' "$n") # e is 65537, openssl's default
+		;;
+	ES384)
+		local xy x y
+		xy=$(raw_pub 97 | xxd -p -c 256) # 0x04 || x || y, each 48 bytes
+		x=$(echo "${xy:2:96}" | xxd -r -p | b64url)
+		y=$(echo "${xy:98:96}" | xxd -r -p | b64url)
+		JWK_MEMBERS=$(printf '"crv":"P-384","kty":"EC","x":"%s","y":"%s"' "$x" "$y")
+		;;
+	EdDSA)
+		JWK_MEMBERS=$(printf '"crv":"Ed25519","kty":"OKP","x":"%s"' "$(raw_pub 32 | b64url)")
+		;;
+	ML-DSA-65)
+		JWK_MEMBERS=$(printf '"alg":"ML-DSA-65","kty":"AKP","pub":"%s"' "$(raw_pub 1952 | b64url)") # RFC 9964 6
+		;;
+	esac
+}
 
 # $1: key, $2: iat, $3: exp
 jwt() {
 	local h p
-	h=$(printf '{"alg":"RS256","typ":"JWT","kid":"%s"}' "$kid" | b64url)
+	h=$(printf '{"alg":"%s","typ":"JWT","kid":"%s"}' "$ALG" "$kid" | b64url)
 	p=$(printf '{"iss":"https://issuer.example.com","sub":"test-user","aud":"http-log","email":"test-user@example.com","jti":"%s","iat":%d,"nbf":%d,"exp":%d}' \
 		"$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" "$2" "$2" "$3" | b64url)
-	printf '%s.%s.%s\n' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | $OPENSSL dgst -sha256 -sign "$1" -binary | b64url)"
+	printf '%s.%s' "$h" "$p" >signing-input
+	printf '%s.%s.%s\n' "$h" "$p" "$(sign "$1" signing-input)"
+	rm signing-input
 }
 
 now=$(date +%s)
 day=86400
-jwt signing-key.pem "$now" $((now + 365 * day)) >valid.jwt
-jwt signing-key.pem $((now - 2 * day)) $((now - day)) >expired.jwt
-jwt other-key.pem "$now" $((now + 365 * day)) >bad-signature.jwt
-rm other-key.pem
 
-popd >/dev/null
+for dir in rs256 es384 eddsa ml-dsa-65; do
+	[[ $dir == ml-dsa* && $HAVE_MLDSA == false ]] && continue
+	jwt_alg $dir
+	mkdir out/jwt/$dir
+	pushd out/jwt/$dir >/dev/null
+
+	$OPENSSL genpkey "${GENKEY[@]}" -out signing-key.pem 2>/dev/null
+	$OPENSSL pkey -in signing-key.pem -pubout -out public.pem
+	$OPENSSL genpkey "${GENKEY[@]}" -out other-key.pem 2>/dev/null
+
+	jwk_members
+	# RFC 7638 thumbprint: SHA-256 of the required members, in lexical order, no whitespace
+	kid=$(printf '{%s}' "$JWK_MEMBERS" | $OPENSSL dgst -sha256 -binary | b64url)
+	alg_member=$(printf '"alg":"%s",' "$ALG")
+	[[ $ALG == ML-DSA-* ]] && alg_member="" # Already a required member for AKP
+	printf '{"keys":[{%s,"use":"sig",%s"kid":"%s"}]}\n' "$JWK_MEMBERS" "$alg_member" "$kid" >public.jwks
+
+	jwt signing-key.pem "$now" $((now + 365 * day)) >valid.jwt
+	jwt signing-key.pem $((now - 2 * day)) $((now - day)) >expired.jwt
+	jwt other-key.pem "$now" $((now + 365 * day)) >bad-signature.jwt
+	rm other-key.pem
+
+	popd >/dev/null
+done
 
 echo "Wrote $(pwd)/out"
