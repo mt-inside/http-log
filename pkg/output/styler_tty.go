@@ -317,6 +317,14 @@ func (s TtyStyler) List(ins []string, style aurora.Color) string {
 	return b.String()
 }
 
+// ListFull is List without the truncation to printWidth
+func (s TtyStyler) ListFull(ins []string, style aurora.Color) string {
+	if len(ins) == 0 {
+		return s.au.Colorize("<none>", InfoStyle).String()
+	}
+	return strings.Join(utils.Map(ins, func(in string) string { return s.au.Colorize(in, style).String() }), ", ")
+}
+
 func (s TtyStyler) Map(ins map[string]any, style aurora.Color) string {
 	if len(ins) == 0 {
 		return s.au.Colorize("<none>", InfoStyle).String()
