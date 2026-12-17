@@ -65,7 +65,7 @@ func (o LogRenderer) TLSNegFull(hi *tls.ClientHelloInfo) {
 	log := o.log.WithName("TLS")
 	log.Info("Supported", "versions", utils.Map(hi.SupportedVersions, tls.VersionName))
 	log.Info("Supported", "cert types", utils.MapToString(hi.SignatureSchemes))
-	log.Info("Supported", "cert curves", utils.MapToString(hi.SupportedCurves))
+	log.Info("Supported", "key exchanges", utils.MapToString(hi.SupportedCurves))
 	log.Info("Supported", "symmetric cypher suites", utils.Map(hi.CipherSuites, tls.CipherSuiteName))
 	log.Info("Supported", "ALPN protocols", hi.SupportedProtos)
 }
