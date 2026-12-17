@@ -1,6 +1,7 @@
 package output
 
 import (
+	"crypto"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
@@ -252,10 +253,18 @@ func (o TtyRenderer) TLSNegFull(r *state.RequestData, s *state.DaemonData) {
 	}
 
 	fmt.Printf("\tsupported versions: %s\n", o.s.ListFull(utils.Map(r.TlsNegVersions, tls.VersionName), NounStyle))
-	// Underlying public/private key type and size (eg rsa:2048) is irrelevant I guess cause it's just a bytestream to this thing, which is just verifying the signature on it. But it will later have to be parsed and understood to key-exchange the symmetric key?
-	fmt.Printf("\tsupported cert signature types: %s\n", o.s.ListFull(utils.MapToString(r.TlsNegSignatureSchemes), NounStyle))
+	fmt.Printf("\tsupported signature schemes (handshake & cert): %s\n", o.s.ListFull(utils.MapToString(r.TlsNegSignatureSchemes), NounStyle))
 	fmt.Printf("\tsupported key exchanges: %s\n", o.s.ListFull(utils.MapToString(r.TlsNegGroups), NounStyle))
-	fmt.Printf("\tsupported symmetric cypher suites: %s\n", o.s.ListFull(utils.Map(r.TlsNegCipherSuites, tls.CipherSuiteName), NounStyle))
+	suites13, suites12 := []uint16{}, []uint16{}
+	for _, id := range r.TlsNegCipherSuites {
+		if codec.IsTLS13CipherSuite(id) {
+			suites13 = append(suites13, id)
+		} else {
+			suites12 = append(suites12, id)
+		}
+	}
+	fmt.Printf("\tsupported TLS 1.3 cypher suites (AEAD & HKDF hash): %s\n", o.s.ListFull(utils.Map(suites13, tls.CipherSuiteName), NounStyle))
+	fmt.Printf("\tsupported TLS 1.2 cypher suites (key exchange, auth, cypher & MAC): %s\n", o.s.ListFull(utils.Map(suites12, tls.CipherSuiteName), NounStyle))
 	fmt.Printf("\tsupported ALPN protos: %s\n", o.s.ListFull(r.TlsNegALPN, NounStyle))
 }
 
@@ -282,21 +291,53 @@ func (o TtyRenderer) TLSAgreedSummary(r *state.RequestData, s *state.DaemonData)
 	// TODO: print that we didn't get any client certs (always print), and whether we asked for them or not (print the message as an info or warn)
 }
 
-// TLSFull prints full details on the connection transport
+// TLSAgreedFull prints full details on the connection transport
 func (o TtyRenderer) TLSAgreedFull(r *state.RequestData, s *state.DaemonData) {
 	o.tlsAgreedCommon(r)
-
-	fmt.Printf("; cypher suite %s", o.s.Noun(tls.CipherSuiteName(r.TlsAgreedCipherSuite)))
-	kex := ""
-	if r.TlsAgreedCurveID != 0 {
-		kex = r.TlsAgreedCurveID.String()
-	}
-	fmt.Printf("; key exchange %s", o.s.Noun(kex))
 	fmt.Println()
+
+	servingPair := s.TlsServingCertPair
+	if s.TlsServingSelfSign {
+		servingPair = r.TlsNegServerCert // Generated per-SNI
+	}
+	var servingKey crypto.PublicKey
+	if servingPair != nil {
+		servingKey = codec.HeadFromCertificate(servingPair).PublicKey
+	}
+
+	if r.TlsAgreedVersion >= tls.VersionTLS13 {
+		o.tlsAgreedFull13(r, servingKey)
+	} else {
+		o.tlsAgreedFull12(r, servingKey)
+	}
 
 	if len(r.TlsClientCerts) > 0 {
 		fmt.Printf("\tclient cert received\n")
+		// We don't know what Go's server offered in the CertificateRequest (it's unexported), or how the client chooses, so this lists all the candidates
+		fmt.Printf("\tclient handshake signature (CertificateVerify) %s\n", o.s.HandshakeSignature(r.TlsAgreedVersion, r.TlsClientCerts[0].PublicKey, nil, "client", "server"))
 		fmt.Print(o.s.VerifiedClientCertChain(r.TlsClientCerts, s.TlsClientCA, true))
+	}
+}
+
+func (o TtyRenderer) tlsAgreedFull13(r *state.RequestData, servingKey crypto.PublicKey) {
+	fmt.Printf("\tkey exchange (group) %s\n", o.s.Noun(r.TlsAgreedCurveID))
+	fmt.Printf("\tcypher suite (AEAD & HKDF hash) %s\n", o.s.Noun(tls.CipherSuiteName(r.TlsAgreedCipherSuite)))
+	fmt.Printf("\tserver handshake signature (CertificateVerify) %s\n", o.s.HandshakeSignature(r.TlsAgreedVersion, servingKey, r.TlsNegSignatureSchemes, "server", "client"))
+}
+
+// tlsAgreedFull12 is for TLS 1.2 and earlier
+func (o TtyRenderer) tlsAgreedFull12(r *state.RequestData, servingKey crypto.PublicKey) {
+	rsaKex := r.TlsAgreedCurveID == 0 // crypto/tls: 0 means RSA key exchange; it doesn't do finite-field DHE
+	if rsaKex {
+		fmt.Printf("\tkey exchange %s %s\n", o.s.Noun("RSA"), o.s.Warn("(the client encrypts the premaster secret to the serving cert's key; no forward secrecy)"))
+	} else {
+		fmt.Printf("\tkey exchange %s, curve %s\n", o.s.Noun("ECDHE"), o.s.Noun(r.TlsAgreedCurveID))
+	}
+	fmt.Printf("\tcypher suite (key exchange, auth, cypher & MAC) %s\n", o.s.Noun(tls.CipherSuiteName(r.TlsAgreedCipherSuite)))
+	if rsaKex {
+		fmt.Printf("\tserver handshake signature %s %s\n", o.s.Noun("none"), o.s.Info("(with RSA key exchange, the server proves it holds the key by decrypting)"))
+	} else {
+		fmt.Printf("\tserver handshake signature (ServerKeyExchange) %s\n", o.s.HandshakeSignature(r.TlsAgreedVersion, servingKey, r.TlsNegSignatureSchemes, "server", "client"))
 	}
 }
 

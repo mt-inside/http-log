@@ -233,3 +233,8 @@ func InferHandshakeSignatureScheme(vers uint16, pub crypto.PublicKey, peerOffere
 	}
 	return 0, false
 }
+
+// IsTLS13CipherSuite reports whether id is a TLS 1.3 cipher suite (RFC 8446 B.4: they're all 0x13XX), which only name the AEAD and HKDF hash, rather than a TLS 1.2 one, which also names the key exchange and authentication
+func IsTLS13CipherSuite(id uint16) bool {
+	return id>>8 == 0x13
+}

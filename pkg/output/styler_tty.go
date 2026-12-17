@@ -2,6 +2,9 @@ package output
 
 import (
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"net"
@@ -668,4 +671,34 @@ func (s TtyStyler) JWTFull(token *jwt.Token) string {
 	b.Dedent()
 
 	return b.String()
+}
+
+// HandshakeSignature describes the scheme that signer, holding a key like pub, signs the TLS handshake with at version vers.
+// crypto/tls doesn't expose it, so it's inferred, which is exact if the key can only make one scheme.
+// If it can make several, and signer is Go and peerOffered (peer's signature_algorithms) is known, it's what Go chooses; otherwise all the candidates are listed.
+// signer and peer name the two sides, eg "server" and "client".
+func (s TtyStyler) HandshakeSignature(vers uint16, pub crypto.PublicKey, peerOffered []tls.SignatureScheme, signer, peer string) string {
+	candidates := codec.HandshakeSignatureSchemes(vers, pub)
+	if len(candidates) == 0 {
+		return s.Warn(fmt.Sprintf("unknown (no %s handshake signature scheme for the %s's %s key)", tls.VersionName(vers), signer, PublicKeyInfo(pub)))
+	}
+	if len(candidates) == 1 {
+		return s.Noun(candidates[0]) + s.Info(fmt.Sprintf(" (inferred from the %s's key)", signer))
+	}
+
+	several := "RSA keys support several"
+	if _, ok := pub.(*ecdsa.PublicKey); ok {
+		several = "ECDSA keys support several in TLS 1.2" // Bound to the curve in TLS 1.3
+	} else if _, ok := pub.(*rsa.PublicKey); !ok {
+		several = "this key supports several"
+	}
+
+	if peerOffered == nil {
+		return "one of " + s.ListFull(utils.MapToString(candidates), NounStyle) + s.Info(fmt.Sprintf(" (inferred: %s; the %s picks)", several, signer))
+	}
+	scheme, ok := codec.InferHandshakeSignatureScheme(vers, pub, peerOffered)
+	if !ok {
+		return s.Fail(fmt.Sprintf("none (none of the %s's offered schemes suit the %s's key)", peer, signer))
+	}
+	return s.Noun(scheme) + s.Info(fmt.Sprintf(" (inferred: %s; Go picks the %s's first preference)", several, peer))
 }
