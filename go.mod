@@ -11,7 +11,7 @@ require (
 	github.com/jessevdk/go-flags v1.6.1
 	github.com/logrusorgru/aurora/v3 v3.0.0
 	github.com/mattn/go-isatty v0.0.20
-	github.com/mt-inside/go-jwks v0.2.1
+	github.com/mt-inside/go-jwks v0.3.0
 	github.com/mt-inside/go-usvc v0.0.7
 	github.com/pires/go-proxyproto v0.7.0
 	github.com/prometheus/client_golang v1.20.4
@@ -35,5 +35,3 @@ require (
 	google.golang.org/protobuf v1.34.2 // indirect
 	k8s.io/klog/v2 v2.130.1 // indirect
 )
-
-replace github.com/mt-inside/go-jwks => ../go-jwks
