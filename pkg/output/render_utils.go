@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"fmt"
 	"net"
+	"strings"
 )
 
 func ZipHostsPort(hosts []string, port string) (ret []string) {
@@ -18,19 +19,20 @@ func ZipHostsPort(hosts []string, port string) (ret []string) {
 	return
 }
 
+// PublicKeyInfo summarises a key's algorithm and strength, as ALGORITHM[:PARAMETER].
+// For RSA and ECDSA the parameter determines the private key's strength too: RSA's modulus is shared, and ECDSA's curve sets both key sizes.
 func PublicKeyInfo(key crypto.PublicKey) string {
-	// Note on the comments: although this is renderPUBLICkey, we wanna print the private key size cause that's what matters, so try to derive it from what we've got
 	switch pubKey := key.(type) {
 	case *rsa.PublicKey:
-		return fmt.Sprintf("RSA:%d", pubKey.Size()*8) // private and public are same; it's the length of the shared modulus
+		return fmt.Sprintf("RSA:%d", pubKey.Size()*8) // Modulus size, in bits
 	case *ecdsa.PublicKey:
-		return fmt.Sprintf("ECDSA:%s", pubKey.Params().Name) // private and public are same; it's a fundamental property of the curve, implied by the curve name. That's /technically/ the curve size (whatever that means)
+		return fmt.Sprintf("ECDSA:%s", pubKey.Params().Name) // Curve, eg P-384
 	case ed25519.PublicKey:
-		return fmt.Sprintf("Ed25519(%d)", ed25519.PrivateKeySize*8) // Constant size
+		return "Ed25519" // Only one size: 256-bit keys
 	case *mldsa.PublicKey:
-		return pubKey.Parameters().String() // eg ML-DSA-44. Private key is always a 32-byte seed; the strength is determined by the parameter set, which is in the name
-	case *ecdh.PrivateKey:
-		return fmt.Sprintf("ECDH:%s", pubKey.Curve())
+		return "ML-DSA:" + strings.TrimPrefix(pubKey.Parameters().String(), "ML-DSA-") // Parameter set, eg 65. Strength is determined by it; private keys are always a 32-byte seed
+	case *ecdh.PublicKey:
+		return fmt.Sprintf("ECDH:%s", pubKey.Curve()) // eg X25519
 	default:
 		return "<unknown public key type>"
 	}

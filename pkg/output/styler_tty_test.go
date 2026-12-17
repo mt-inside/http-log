@@ -1,6 +1,14 @@
 package output
 
 import (
+	"crypto"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
 	"net/url"
 	"testing"
 	"time"
@@ -96,6 +104,46 @@ func TestTimestampRelative(t *testing.T) {
 	for _, tc := range tests {
 		if got := s.Timestamp(start.Add(tc.d), TimestampRelative, &start); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}
+
+func TestPublicKeyInfo(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	xKey, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		key  crypto.PublicKey
+		want string
+	}{
+		{&rsaKey.PublicKey, "RSA:2048"},
+		{&ecKey.PublicKey, "ECDSA:P-384"},
+		{edPub, "Ed25519"},
+		{mlKey.PublicKey(), "ML-DSA:65"},
+		{xKey.PublicKey(), "ECDH:X25519"},
+		{"not a key", "<unknown public key type>"},
+	}
+	for _, tc := range tests {
+		if got := PublicKeyInfo(tc.key); got != tc.want {
+			t.Errorf("%T: got %q, want %q", tc.key, got, tc.want)
 		}
 	}
 }
