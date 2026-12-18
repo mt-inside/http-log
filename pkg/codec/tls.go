@@ -73,31 +73,21 @@ func ParsePublicKey(key []byte) (crypto.PublicKey, error) {
 }
 
 func ParseCertificateRequest(bytes []byte) (*x509.CertificateRequest, error) {
-	var err error
-
-	var block *pem.Block
-	if block, _ = pem.Decode(bytes); block == nil {
+	block, _ := pem.Decode(bytes)
+	if block == nil {
 		return nil, errors.New("file does not contain PEM-encoded data")
 	}
 
-	if cert, err := x509.ParseCertificateRequest(block.Bytes); err == nil {
-		return cert, nil
-	}
-	return nil, err
+	return x509.ParseCertificateRequest(block.Bytes)
 }
 
 func ParseCertificate(bytes []byte) (*x509.Certificate, error) {
-	var err error
-
-	var block *pem.Block
-	if block, _ = pem.Decode(bytes); block == nil {
+	block, _ := pem.Decode(bytes)
+	if block == nil {
 		return nil, errors.New("file does not contain PEM-encoded data")
 	}
 
-	if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
-		return cert, nil
-	}
-	return nil, err
+	return x509.ParseCertificate(block.Bytes)
 }
 
 func ParseCertificates(bytes []byte) ([]*x509.Certificate, error) {

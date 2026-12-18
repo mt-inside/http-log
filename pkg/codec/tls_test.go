@@ -11,6 +11,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"math/big"
 	"slices"
 	"testing"
@@ -117,6 +118,40 @@ func TestIssuedBy(t *testing.T) {
 	for _, test := range tests {
 		if got := IssuedBy(test.child, test.parent); got != test.want {
 			t.Errorf("%s: want %v, got %v", test.name, test.want, got)
+		}
+	}
+}
+
+func TestParseCertificateAndRequest(t *testing.T) {
+	key := newKey(t)
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: sign(t, "leaf", key, nil, nil).Raw})
+	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "leaf"}}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER})
+
+	if cert, err := ParseCertificate(certPEM); err != nil || cert.Subject.CommonName != "leaf" {
+		t.Errorf("ParseCertificate: want CN leaf, got %v, err %v", cert, err)
+	}
+	if csr, err := ParseCertificateRequest(csrPEM); err != nil || csr.Subject.CommonName != "leaf" {
+		t.Errorf("ParseCertificateRequest: want CN leaf, got %v, err %v", csr, err)
+	}
+
+	// Each must fail with an error, never (nil, nil)
+	bad := []struct {
+		name  string
+		input []byte
+	}{
+		{"not PEM", []byte("not pem")},
+		{"malformed DER", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte{0}})},
+	}
+	for _, test := range bad {
+		if cert, err := ParseCertificate(test.input); err == nil {
+			t.Errorf("ParseCertificate %s: want error, got %v", test.name, cert)
+		}
+		if csr, err := ParseCertificateRequest(test.input); err == nil {
+			t.Errorf("ParseCertificateRequest %s: want error, got %v", test.name, csr)
 		}
 	}
 }
