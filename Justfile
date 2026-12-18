@@ -25,6 +25,7 @@ PKI_JWT  := PKI + "/jwt/" + JWT_ALG
 
 tools-install:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install golang.org/x/exp/cmd/...@latest
 	go install github.com/kisielk/godepgraph@latest
 	go install golang.org/x/tools/cmd/stringer@latest
@@ -36,6 +37,9 @@ lint: generate
 	go fix ./...
 	golangci-lint fmt
 	golangci-lint run ./...
+
+vuln:
+	govulncheck ./...
 
 test: lint
 	go test ./... -race -covermode=atomic -coverprofile=coverage.out
