@@ -351,6 +351,69 @@ func (s TtyStyler) PublicKeySummary(key crypto.PublicKey) string {
 	return s.Noun(PublicKeyInfo(key))
 }
 
+// Key renders a key's kind (eg "public key"), algorithm, and fingerprints.
+func (s TtyStyler) Key(kind string, key crypto.PublicKey) string {
+	var b IndentingBuilder
+
+	b.Printf("%s %s", kind, s.PublicKeySummary(key))
+	b.NewLine()
+	b.Indent()
+	s.keyFingerprints(&b, key)
+	b.Dedent()
+
+	return b.String()
+}
+
+// EncryptedPrivateKey renders what's known about a passphrase-protected private key: its algorithm and fingerprints if the format reveals them, and how it's encrypted.
+func (s TtyStyler) EncryptedPrivateKey(e *codec.EncryptedPrivateKeyError) string {
+	var b IndentingBuilder
+
+	algo := s.Info("<unknown algorithm>")
+	switch {
+	case e.PublicKey != nil:
+		algo = s.PublicKeySummary(e.PublicKey)
+	case e.Algorithm != "":
+		algo = s.Noun(e.Algorithm)
+	}
+	b.Printf("private key %s (%s)", algo, s.Warn("passphrase protected"))
+	b.NewLine()
+	b.Indent()
+
+	if e.PublicKey != nil {
+		s.keyFingerprints(&b, e.PublicKey)
+	}
+
+	b.Tabs()
+	if e.Encryption != "" {
+		b.Printf("encryption: %s", e.Encryption)
+	} else {
+		b.Printf("encryption: %s", s.Info("<unknown>"))
+	}
+	b.NewLine()
+
+	b.Dedent()
+
+	return b.String()
+}
+
+func (s TtyStyler) keyFingerprints(b *IndentingBuilder, key crypto.PublicKey) {
+	b.Tabs()
+	if fp, err := codec.SPKIFingerprint(key); err == nil {
+		b.Printf("spki sha256: %s", s.Bright(fp))
+	} else {
+		b.Printf("spki sha256: %s", s.Info("<n/a>"))
+	}
+	b.NewLine()
+
+	b.Tabs()
+	if fp, err := codec.SSHFingerprint(key); err == nil {
+		b.Printf("ssh: %s", s.Bright(fp))
+	} else {
+		b.Printf("ssh: %s", s.Info("<n/a>"))
+	}
+	b.NewLine()
+}
+
 func (s TtyStyler) CertSummary(cert *x509.Certificate) string {
 	caInfo := ""
 	if cert.IsCA {

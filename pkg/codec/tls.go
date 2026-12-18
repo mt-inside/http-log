@@ -44,12 +44,19 @@ import (
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func ParsePublicKey(key []byte) (crypto.PublicKey, error) {
@@ -70,6 +77,277 @@ func ParsePublicKey(key []byte) (crypto.PublicKey, error) {
 	}
 
 	return parsedKey, nil
+}
+
+// PrivateKey is the method every stdlib private key type has (see crypto.PrivateKey).
+// It's narrower than crypto.Signer so as to include X25519 keys (*ecdh.PrivateKey), which can't sign.
+type PrivateKey interface {
+	Public() crypto.PublicKey
+}
+
+// EncryptedPrivateKeyError is returned by ParsePrivateKey for passphrase-protected keys, with whatever can be learned without the passphrase.
+type EncryptedPrivateKeyError struct {
+	// PublicKey is set if the format stores it in the clear (OpenSSH does; PKCS#8 and legacy PEM encryption don't), else nil
+	PublicKey crypto.PublicKey
+	// Algorithm is the key's algorithm family, eg "RSA", if known when PublicKey isn't (legacy PEM encryption leaves the block type in the clear), else empty
+	Algorithm string
+	// Encryption describes the encryption scheme, eg "PKCS#8 PBES2: AES-256-CBC, key from PBKDF2-HMAC-SHA256 (2048 iterations)"
+	Encryption string
+}
+
+func (e *EncryptedPrivateKeyError) Error() string {
+	return "private key is encrypted"
+}
+
+// ParsePrivateKey parses the first PEM block of bytes as a private key, in any of the formats:
+// PKCS#8 ("PRIVATE KEY"), PKCS#1 ("RSA PRIVATE KEY"), SEC1 ("EC PRIVATE KEY"), or OpenSSH ("OPENSSH PRIVATE KEY").
+// Ed25519 keys are returned as ed25519.PrivateKey, whatever the format.
+func ParsePrivateKey(bytes []byte) (PrivateKey, error) {
+	block, _ := pem.Decode(bytes)
+	if block == nil {
+		return nil, errors.New("file does not contain PEM-encoded data")
+	}
+	// Legacy OpenSSL encryption, of PKCS#1 or SEC1
+	if strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
+		cipher, _, _ := strings.Cut(block.Headers["DEK-Info"], ",")
+		if cipher == "" {
+			cipher = "<unknown cipher>"
+		}
+		return nil, &EncryptedPrivateKeyError{
+			Algorithm: legacyPEMAlgorithms[block.Type],
+			// OpenSSL always derives the key with EVP_BytesToKey, MD5, 1 iteration, salted with the IV
+			Encryption: fmt.Sprintf("OpenSSL legacy PEM: %s, key from EVP_BytesToKey-MD5 (1 iteration)", cipher),
+		}
+	}
+
+	var key any
+	var err error
+	switch block.Type {
+	case "PRIVATE KEY":
+		key, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+	case "RSA PRIVATE KEY":
+		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+	case "EC PRIVATE KEY":
+		key, err = x509.ParseECPrivateKey(block.Bytes)
+	case "OPENSSH PRIVATE KEY":
+		key, err = ssh.ParseRawPrivateKey(pem.EncodeToMemory(block))
+		if missing, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
+			var pub crypto.PublicKey
+			if c, ok := missing.PublicKey.(ssh.CryptoPublicKey); ok {
+				pub = c.CryptoPublicKey()
+			}
+			enc, err := openSSHEncryption(block.Bytes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, &EncryptedPrivateKeyError{PublicKey: pub, Encryption: enc}
+		}
+	case "ENCRYPTED PRIVATE KEY":
+		enc, err := pkcs8Encryption(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &EncryptedPrivateKeyError{Encryption: enc}
+	default:
+		return nil, fmt.Errorf("unsupported private key PEM block type: %s", block.Type)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if k, ok := key.(*ed25519.PrivateKey); ok { // x/crypto/ssh returns a pointer; x509 doesn't
+		key = *k
+	}
+	priv, ok := key.(PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("unsupported private key type: %T", key)
+	}
+	return priv, nil
+}
+
+var legacyPEMAlgorithms = map[string]string{
+	"RSA PRIVATE KEY": "RSA",
+	"EC PRIVATE KEY":  "ECDSA", // As named by PublicKeyInfo; SEC1 keys are parsed as ECDSA
+	"DSA PRIVATE KEY": "DSA",
+}
+
+// openSSHEncryption describes an encrypted OpenSSH private key's encryption, from its cleartext header (openssh-key-v1, see OpenSSH's PROTOCOL.key)
+func openSSHEncryption(der []byte) (string, error) {
+	const magic = "openssh-key-v1\x00"
+	if !bytes.HasPrefix(der, []byte(magic)) {
+		return "", errors.New("not an openssh-key-v1 private key")
+	}
+	var hdr struct {
+		CipherName string
+		KDFName    string
+		KDFOptions string
+		Rest       []byte `ssh:"rest"`
+	}
+	if err := ssh.Unmarshal(der[len(magic):], &hdr); err != nil {
+		return "", err
+	}
+	if hdr.KDFName != "bcrypt" {
+		return fmt.Sprintf("OpenSSH: %s, key from %s", hdr.CipherName, hdr.KDFName), nil
+	}
+	var opts struct {
+		Salt   string
+		Rounds uint32
+	}
+	if err := ssh.Unmarshal([]byte(hdr.KDFOptions), &opts); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("OpenSSH: %s, key from bcrypt-pbkdf (%d rounds)", hdr.CipherName, opts.Rounds), nil
+}
+
+// ASN.1 structures of encrypted PKCS#8 (RFC 5958 3, RFC 8018 6 and A, RFC 7914 7)
+type pkcs8EncryptedPrivateKeyInfo struct {
+	Algorithm     pkix.AlgorithmIdentifier
+	EncryptedData []byte
+}
+type pbes2Params struct {
+	KDF    pkix.AlgorithmIdentifier
+	Cipher pkix.AlgorithmIdentifier
+}
+type pbkdf2Params struct {
+	Salt       []byte
+	Iterations int
+	KeyLength  int                      `asn1:"optional"`
+	PRF        pkix.AlgorithmIdentifier `asn1:"optional"` // Default HMAC-SHA1
+}
+type scryptParams struct {
+	Salt      []byte
+	N         int
+	R         int
+	P         int
+	KeyLength int `asn1:"optional"`
+}
+type pbes1Params struct { // Also PKCS#12 PBE's (RFC 7292 C)
+	Salt       []byte
+	Iterations int
+}
+
+const (
+	oidPBES2  = "1.2.840.113549.1.5.13"
+	oidPBKDF2 = "1.2.840.113549.1.5.12"
+	oidScrypt = "1.3.6.1.4.1.11591.4.11"
+)
+
+// PBES1 and PKCS#12 PBE schemes, which each fix the cipher and KDF
+var pbes1Schemes = map[string]string{
+	"1.2.840.113549.1.5.3":    "PBES1: DES-CBC, key from PBKDF1-MD5",
+	"1.2.840.113549.1.5.6":    "PBES1: RC2-CBC, key from PBKDF1-MD5",
+	"1.2.840.113549.1.5.10":   "PBES1: DES-CBC, key from PBKDF1-SHA1",
+	"1.2.840.113549.1.5.11":   "PBES1: RC2-CBC, key from PBKDF1-SHA1",
+	"1.2.840.113549.1.12.1.1": "PKCS#12 PBE: RC4-128, key from PKCS#12-KDF-SHA1",
+	"1.2.840.113549.1.12.1.2": "PKCS#12 PBE: RC4-40, key from PKCS#12-KDF-SHA1",
+	"1.2.840.113549.1.12.1.3": "PKCS#12 PBE: 3DES-CBC (3-key), key from PKCS#12-KDF-SHA1",
+	"1.2.840.113549.1.12.1.4": "PKCS#12 PBE: 3DES-CBC (2-key), key from PKCS#12-KDF-SHA1",
+	"1.2.840.113549.1.12.1.5": "PKCS#12 PBE: RC2-128-CBC, key from PKCS#12-KDF-SHA1",
+	"1.2.840.113549.1.12.1.6": "PKCS#12 PBE: RC2-40-CBC, key from PKCS#12-KDF-SHA1",
+}
+var pbes2Ciphers = map[string]string{
+	"2.16.840.1.101.3.4.1.2":  "AES-128-CBC",
+	"2.16.840.1.101.3.4.1.22": "AES-192-CBC",
+	"2.16.840.1.101.3.4.1.42": "AES-256-CBC",
+	"2.16.840.1.101.3.4.1.6":  "AES-128-GCM",
+	"2.16.840.1.101.3.4.1.26": "AES-192-GCM",
+	"2.16.840.1.101.3.4.1.46": "AES-256-GCM",
+	"1.2.840.113549.3.7":      "3DES-CBC",
+	"1.3.14.3.2.7":            "DES-CBC",
+	"1.2.840.113549.3.2":      "RC2-CBC",
+}
+var pbkdf2PRFs = map[string]string{
+	"1.2.840.113549.2.7":  "HMAC-SHA1",
+	"1.2.840.113549.2.8":  "HMAC-SHA224",
+	"1.2.840.113549.2.9":  "HMAC-SHA256",
+	"1.2.840.113549.2.10": "HMAC-SHA384",
+	"1.2.840.113549.2.11": "HMAC-SHA512",
+}
+
+// oidName looks up oid in names, falling back to its dotted form
+func oidName(oid asn1.ObjectIdentifier, names map[string]string) string {
+	if name, ok := names[oid.String()]; ok {
+		return name
+	}
+	return oid.String()
+}
+
+// unmarshalAll is asn1.Unmarshal, rejecting trailing data
+func unmarshalAll(der []byte, out any) error {
+	rest, err := asn1.Unmarshal(der, out)
+	if err == nil && len(rest) != 0 {
+		err = errors.New("trailing data after ASN.1 structure")
+	}
+	return err
+}
+
+// pkcs8Encryption describes an encrypted PKCS#8 private key's encryption, from its cleartext AlgorithmIdentifier
+func pkcs8Encryption(der []byte) (string, error) {
+	var info pkcs8EncryptedPrivateKeyInfo
+	if err := unmarshalAll(der, &info); err != nil {
+		return "", err
+	}
+	scheme := info.Algorithm.Algorithm.String()
+
+	if scheme == oidPBES2 {
+		var params pbes2Params
+		if err := unmarshalAll(info.Algorithm.Parameters.FullBytes, &params); err != nil {
+			return "", err
+		}
+		var kdf string
+		switch params.KDF.Algorithm.String() {
+		case oidPBKDF2:
+			var p pbkdf2Params
+			if err := unmarshalAll(params.KDF.Parameters.FullBytes, &p); err != nil {
+				return "", err
+			}
+			prf := "HMAC-SHA1"
+			if len(p.PRF.Algorithm) != 0 {
+				prf = oidName(p.PRF.Algorithm, pbkdf2PRFs)
+			}
+			kdf = fmt.Sprintf("PBKDF2-%s (%d iterations)", prf, p.Iterations)
+		case oidScrypt:
+			var p scryptParams
+			if err := unmarshalAll(params.KDF.Parameters.FullBytes, &p); err != nil {
+				return "", err
+			}
+			kdf = fmt.Sprintf("scrypt (N=%d, r=%d, p=%d)", p.N, p.R, p.P)
+		default:
+			kdf = params.KDF.Algorithm.String()
+		}
+		return fmt.Sprintf("PKCS#8 PBES2: %s, key from %s", oidName(params.Cipher.Algorithm, pbes2Ciphers), kdf), nil
+	}
+
+	if name, ok := pbes1Schemes[scheme]; ok {
+		var p pbes1Params
+		if err := unmarshalAll(info.Algorithm.Parameters.FullBytes, &p); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("PKCS#8 %s (%d iterations)", name, p.Iterations), nil
+	}
+
+	return "PKCS#8 " + scheme, nil
+}
+
+// SPKIFingerprint is the base64 SHA-256 of key's DER-encoded SubjectPublicKeyInfo, ie curl's --pinnedpubkey sha256//<this>.
+// Equivalent to: openssl pkey -pubout -outform DER | openssl dgst -sha256 -binary | base64
+func SPKIFingerprint(key crypto.PublicKey) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(der)
+	return base64.StdEncoding.EncodeToString(sum[:]), nil
+}
+
+// SSHFingerprint is key's OpenSSH SHA256 fingerprint, as printed by ssh-keygen -l.
+// Errors for key types SSH can't represent, eg ML-DSA, X25519, ECDSA:P-224.
+func SSHFingerprint(key crypto.PublicKey) (string, error) {
+	sshKey, err := ssh.NewPublicKey(key)
+	if err != nil {
+		return "", err
+	}
+	return ssh.FingerprintSHA256(sshKey), nil
 }
 
 func ParseCertificateRequest(bytes []byte) (*x509.CertificateRequest, error) {

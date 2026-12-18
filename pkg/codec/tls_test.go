@@ -2,6 +2,7 @@ package codec
 
 import (
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -11,11 +12,17 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"math/big"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type testCert struct {
@@ -152,6 +159,214 @@ func TestParseCertificateAndRequest(t *testing.T) {
 		}
 		if csr, err := ParseCertificateRequest(test.input); err == nil {
 			t.Errorf("ParseCertificateRequest %s: want error, got %v", test.name, csr)
+		}
+	}
+}
+
+type testKeys struct {
+	rsa     *rsa.PrivateKey
+	ecdsa   *ecdsa.PrivateKey
+	ed25519 ed25519.PrivateKey
+	x25519  *ecdh.PrivateKey
+	mldsa   *mldsa.PrivateKey
+}
+
+// must is for fixture setup, where failure is a broken test environment, not a test failure
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func newTestKeys(t *testing.T) testKeys {
+	t.Helper()
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	return testKeys{
+		rsa:     must(rsa.GenerateKey(rand.Reader, 2048)),
+		ecdsa:   newKey(t),
+		ed25519: must(ed, err),
+		x25519:  must(ecdh.X25519().GenerateKey(rand.Reader)),
+		mldsa:   must(mldsa.GenerateKey(mldsa.MLDSA65())),
+	}
+}
+
+type publicKeyEqualer interface {
+	Equal(crypto.PublicKey) bool
+}
+
+func TestParsePrivateKey(t *testing.T) {
+	k := newTestKeys(t)
+	pkcs8 := func(key any) []byte {
+		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(x509.MarshalPKCS8PrivateKey(key))})
+	}
+	openssh := func(key any) []byte {
+		return pem.EncodeToMemory(must(ssh.MarshalPrivateKey(key, "")))
+	}
+
+	tests := []struct {
+		name  string
+		input []byte
+		want  PrivateKey
+	}{
+		{"PKCS#8 RSA", pkcs8(k.rsa), k.rsa},
+		{"PKCS#8 ECDSA", pkcs8(k.ecdsa), k.ecdsa},
+		{"PKCS#8 Ed25519", pkcs8(k.ed25519), k.ed25519},
+		{"PKCS#8 X25519", pkcs8(k.x25519), k.x25519},
+		{"PKCS#8 ML-DSA", pkcs8(k.mldsa), k.mldsa},
+		{"PKCS#1 RSA", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k.rsa)}), k.rsa},
+		{"SEC1 ECDSA", pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: must(x509.MarshalECPrivateKey(k.ecdsa))}), k.ecdsa},
+		{"OpenSSH RSA", openssh(k.rsa), k.rsa},
+		{"OpenSSH ECDSA", openssh(k.ecdsa), k.ecdsa},
+		{"OpenSSH Ed25519", openssh(k.ed25519), k.ed25519},
+	}
+
+	for _, test := range tests {
+		got, err := ParsePrivateKey(test.input)
+		if err != nil {
+			t.Errorf("%s: %v", test.name, err)
+			continue
+		}
+		// Same concrete type, eg ed25519.PrivateKey not *ed25519.PrivateKey, whatever the format
+		if reflect.TypeOf(got) != reflect.TypeOf(test.want) {
+			t.Errorf("%s: want %T, got %T", test.name, test.want, got)
+			continue
+		}
+		if !got.Public().(publicKeyEqualer).Equal(test.want.Public()) {
+			t.Errorf("%s: public key doesn't match", test.name)
+		}
+	}
+}
+
+// Encrypted PKCS#8 fixtures, made by openssl (Go can't encrypt PKCS#8) from a throwaway P-256 key, passphrase "x"
+const (
+	// openssl pkcs8 -topk8 -v2 aes-128-cbc -v2prf hmacWithSHA512 -iter 4096
+	pkcs8PBKDF2 = `-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBBOs8ncANwUDs8Cc64n
+xB3AAgIQADAMBggqhkiG9w0CCwUAMB0GCWCGSAFlAwQBAgQQd4E7dtqMH1z/7jNE
+7XpT2gSBkI82vK72BW1nE/iSisunogLl5lx8VDdfLorpeGRU6i9s2caGlwosEfDJ
+9AeU1C82EN2G9TJAqp69TiePX6Y8qL2MOaUTHyM/qfeb2g4iDIosjrVuNbTadSa4
+EIPnEwV1wOVZF06IJjGcLCY2AVAjaH+E0VyH0yomi/gunkYYsgIYrPlUpCJ7dhS2
+UdvyK7Xipg==
+-----END ENCRYPTED PRIVATE KEY-----
+`
+	// openssl pkcs8 -topk8 -scrypt -scrypt_N 16384 -scrypt_r 8 -scrypt_p 1
+	pkcs8Scrypt = `-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSsGAQQB2kcECzAcBBDFrgY9vxgOFIB4iRZ5
+7i54AgJAAAIBCAIBATAdBglghkgBZQMEASoEEDaGstMyy9J+R32/hOktutcEgZB5
+y36Y5g4LGa+mpLm4JSv/8e9r69COTPWl6YWdhKSxOdWjDjH58m4HcG53jDOEhgEV
+006ZfPAxNwNRehOyPGninIdI1VThJrYClsZnYb5y+XGb4eCT5sBUgCdehSPy+UM7
+jUDBeDYM+XF1SQfnUAAOBVut444hkzLi/vY4cXakyXMXb4mBf9kA5X73WnrpSMg=
+-----END ENCRYPTED PRIVATE KEY-----
+`
+	// openssl pkcs8 -topk8 -v1 PBE-SHA1-3DES -iter 2048
+	pkcs8PKCS12 = `-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGxMBwGCiqGSIb3DQEMAQMwDgQIl3QbEbzZfoICAggABIGQ2mwurfxeS72IK1Qk
+Tq7FvArf2Gpd61rUh9l49ycW6igZ9MD0PsHFIydBfq1pmkLLkjHQlbiGedweDYDB
+Mx45aeSTHsr2rX/9jSfYAN1TW2jUJJR15dAsrPszQBMRsB6hZBEwvRy3Y5Z+txf/
+iXQ+RP71PmqDSRiqe5VfupTymhJ5oAWEl6SIoaMoiEd/+On1
+-----END ENCRYPTED PRIVATE KEY-----
+`
+)
+
+func TestParsePrivateKeyErrors(t *testing.T) {
+	ecKey := newKey(t)
+	block := func(typ string, headers map[string]string) []byte {
+		return pem.EncodeToMemory(&pem.Block{Type: typ, Headers: headers, Bytes: []byte{0}})
+	}
+	legacy := func(typ string) []byte {
+		return block(typ, map[string]string{"Proc-Type": "4,ENCRYPTED", "DEK-Info": "AES-256-CBC,00"})
+	}
+	const legacyEnc = "OpenSSL legacy PEM: AES-256-CBC, key from EVP_BytesToKey-MD5 (1 iteration)"
+
+	type encrypted struct {
+		pub        crypto.PublicKey // nil means not recoverable
+		algorithm  string
+		encryption string
+	}
+	tests := []struct {
+		name      string
+		input     []byte
+		encrypted *encrypted // nil means a plain error
+	}{
+		{"not PEM", []byte("not pem"), nil},
+		{"unsupported block type", block("CERTIFICATE", nil), nil},
+		{"malformed PKCS#8", block("PRIVATE KEY", nil), nil},
+		{"malformed OpenSSH", block("OPENSSH PRIVATE KEY", nil), nil},
+		{"malformed encrypted PKCS#8", block("ENCRYPTED PRIVATE KEY", nil), nil},
+		{"legacy-encrypted PKCS#1", legacy("RSA PRIVATE KEY"), &encrypted{nil, "RSA", legacyEnc}},
+		{"legacy-encrypted SEC1", legacy("EC PRIVATE KEY"), &encrypted{nil, "ECDSA", legacyEnc}},
+		{"encrypted PKCS#8, PBKDF2", []byte(pkcs8PBKDF2), &encrypted{nil, "", "PKCS#8 PBES2: AES-128-CBC, key from PBKDF2-HMAC-SHA512 (4096 iterations)"}},
+		{"encrypted PKCS#8, scrypt", []byte(pkcs8Scrypt), &encrypted{nil, "", "PKCS#8 PBES2: AES-256-CBC, key from scrypt (N=16384, r=8, p=1)"}},
+		{"encrypted PKCS#8, PKCS#12 PBE", []byte(pkcs8PKCS12), &encrypted{nil, "", "PKCS#8 PKCS#12 PBE: 3DES-CBC (3-key), key from PKCS#12-KDF-SHA1 (2048 iterations)"}},
+		{
+			"encrypted OpenSSH",
+			pem.EncodeToMemory(must(ssh.MarshalPrivateKeyWithPassphrase(ecKey, "", []byte("passphrase")))),
+			&encrypted{&ecKey.PublicKey, "", "OpenSSH: aes256-ctr, key from bcrypt-pbkdf (16 rounds)"},
+		},
+	}
+
+	for _, test := range tests {
+		got, err := ParsePrivateKey(test.input)
+		if err == nil {
+			t.Errorf("%s: want error, got %T", test.name, got)
+			continue
+		}
+		encErr, isEnc := errors.AsType[*EncryptedPrivateKeyError](err)
+		if isEnc != (test.encrypted != nil) {
+			t.Errorf("%s: want encrypted %t, got error %v", test.name, test.encrypted != nil, err)
+			continue
+		}
+		if !isEnc {
+			continue
+		}
+		want := test.encrypted
+		switch {
+		case want.pub == nil && encErr.PublicKey != nil:
+			t.Errorf("%s: want no public key, got %T", test.name, encErr.PublicKey)
+		case want.pub != nil && (encErr.PublicKey == nil || !encErr.PublicKey.(publicKeyEqualer).Equal(want.pub)):
+			t.Errorf("%s: public key doesn't match", test.name)
+		}
+		if encErr.Algorithm != want.algorithm {
+			t.Errorf("%s: want algorithm %q, got %q", test.name, want.algorithm, encErr.Algorithm)
+		}
+		if encErr.Encryption != want.encryption {
+			t.Errorf("%s: want encryption %q, got %q", test.name, want.encryption, encErr.Encryption)
+		}
+	}
+}
+
+func TestKeyFingerprints(t *testing.T) {
+	k := newTestKeys(t)
+	p224 := must(ecdsa.GenerateKey(elliptic.P224(), rand.Reader))
+
+	tests := []struct {
+		name    string
+		key     crypto.PublicKey
+		wantSSH bool
+	}{
+		{"RSA", &k.rsa.PublicKey, true},
+		{"ECDSA:P-256", &k.ecdsa.PublicKey, true},
+		{"ECDSA:P-224", &p224.PublicKey, false},
+		{"Ed25519", k.ed25519.Public(), true},
+		{"X25519", k.x25519.PublicKey(), false},
+		{"ML-DSA:65", k.mldsa.PublicKey(), false},
+	}
+
+	for _, test := range tests {
+		// Every type with a SubjectPublicKeyInfo encoding has an SPKI fingerprint
+		spki, err := SPKIFingerprint(test.key)
+		if err != nil {
+			t.Errorf("%s: SPKI: %v", test.name, err)
+		} else if sum, err := base64.StdEncoding.DecodeString(spki); err != nil || len(sum) != 32 {
+			t.Errorf("%s: SPKI: want base64 SHA-256, got %q", test.name, spki)
+		}
+
+		sshFP, err := SSHFingerprint(test.key)
+		if (err == nil) != test.wantSSH {
+			t.Errorf("%s: SSH: want fingerprint %t, got %q, err %v", test.name, test.wantSSH, sshFP, err)
+		} else if test.wantSSH && !strings.HasPrefix(sshFP, "SHA256:") {
+			t.Errorf("%s: SSH: want SHA256:..., got %q", test.name, sshFP)
 		}
 	}
 }

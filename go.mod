@@ -17,6 +17,7 @@ require (
 	github.com/prometheus/client_golang v1.20.4
 	github.com/tetratelabs/telemetry v0.8.2
 	go.uber.org/zap v1.27.0
+	golang.org/x/crypto v0.27.0
 	golang.org/x/net v0.29.0
 )
 
