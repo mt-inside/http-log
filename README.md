@@ -36,6 +36,27 @@ Packaging and publishing is left as an exercise for the reader (I forgot how I d
 
 # Usage
 
+## Configuration
+
+Every option can be given as a flag, an environment variable, or a config file key. Flags take precedence over environment variables, which take precedence over the config file.
+
+| Source | Form | Example |
+|---|---|---|
+| Flag | see `http-log -h` | `-K=ecdsa -m -b` |
+| Environment variable | `HTTPLOG_` + long option name, upper-cased, `-` → `_` | `HTTPLOG_SELF_SIGNED_TLS=ecdsa HTTPLOG_HEAD=true` |
+| Config file | long option names as keys, in YAML, TOML, or JSON (by file extension), given by `--config-file` | `self-signed-tls: ecdsa` |
+
+Example `http-log.yaml`, used as `http-log --config-file http-log.yaml`:
+```yaml
+addr: 0.0.0.0:8443
+self-signed-tls: ecdsa
+head: true
+body: true
+timestamps: rel
+```
+
+Options that take a value from a fixed set (eg `-K`, `-o`) are checked whichever source they come from. `-K` with no value means `-K=rsa`; to give a value, attach it with `=`.
+
 ## HTTP Versions
 
 Note: h2c - h2 cleartext - is the name for h2/plaintext. The "correct" way to initiate such a connection is to send an http/1.1 request with an `Upgrade: h2c` field. Of course a client (like an Envoy proxy) can be configured with a-priori knowledge that the server accepts h2c, and just send h2 right away.

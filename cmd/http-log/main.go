@@ -40,7 +40,6 @@ import (
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
-	"github.com/jessevdk/go-flags"
 	"github.com/logrusorgru/aurora/v4"
 	"github.com/mattn/go-isatty"
 	"github.com/pires/go-proxyproto"
@@ -78,7 +77,6 @@ var metricRequests = promauto.NewGauge(prometheus.GaugeOpts{
 	Name: "httplog_requests",
 })
 
-// TODO: cobra + viper(? - go-flags is really nice)
 func main() {
 
 	// do new logging
@@ -119,64 +117,13 @@ func main() {
 
 	/* == Parse and grok arguments == */
 
-	argv := make([]string, len(os.Args))
-	copy(argv, os.Args)
-
-	var configOpts struct {
-		ConfigFile string `long:"config-file"`
-	}
-	configParser := flags.NewParser(&configOpts, 0)
-	configParser.UnknownOptionHandler = func(option string, arg flags.SplitArgument, args []string) ([]string, error) {
-		// Do nothing, overriding the default handler, which prints "unknown arg" errors
-		return []string{}, nil
-	}
-	_, err := configParser.ParseArgs(os.Args)
-	if err == nil {
-		f, err := os.ReadFile(configOpts.ConfigFile)
-		if err == nil {
-			argv = strings.Split(string(f), " ")
-		}
-	}
-
-	var opts struct {
-		// TODO: passthrough's upstream request has no timeout - https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/
-
-		/* Admin */
-		Verbosity string `short:"v" long:"verbosity" description:"log verbosity. Does not affect final output" choice:"none" choice:"error" choice:"info" choice:"debug" default:"error"`
-		AdminAddr string `long:"admin-addr" description:"Listen address for the admin port eg 127.0.0.1:8081" default:":8081"`
-
-		/* Network options */
-		ListenAddr    string        `short:"a" long:"addr" description:"Listen address eg 0.0.0.0:8080" default:":8080"`
-		ServeTimeout  time.Duration `long:"timeout" description:"Timeout for each of request reading and response writing (the TLS handshake counts as reading)" default:"60s"`
-		EnrichTimeout time.Duration `long:"handle-timeout" description:"Timeout for network fetches used to enrich the output, eg OIDC. 0 means no limit" default:"10s"`
-		Http11        bool          `long:"http-11" description:"Force http/1.1 (disallow TLS ALPN negotiation of http2)"`
-
-		/* Response options */
-		Status          int    `short:"s" long:"status" description:"HTTP status code to return" default:"200"`
-		ResponseFormat  string `short:"f" long:"response-format" description:"HTTP response body format" choice:"none" choice:"text" choice:"json" choice:"xml" default:"text"`
-		PassthroughAuto bool   `short:"P" long:"passthrough-auto" description:"Proxy request to the URL in the received request"`
-		PassthroughURL  string `short:"p" long:"passthrough-url" description:"Proxy request to given URL" default:""`
-
-		/* TLS and validation */
-		Cert            string `short:"c" long:"cert" optional:"yes" description:"Path to TLS server certificate. Setting this implies serving https"`
-		Key             string `short:"k" long:"key" optional:"yes" description:"Path to TLS server key. Setting this implies serving https"`
-		TLSAlgo         string `short:"K" long:"self-signed-tls" choice:"off" choice:"rsa" choice:"ecdsa" choice:"ed25519" choice:"mldsa" default:"off" optional:"yes" optional-value:"rsa" description:"Generate and present a self-signed TLS certificate? No flag / -k=off: plaintext. -k: TLS with RSA certs. -k=foo TLS with $foo certs"`
-		ClientCA        string `short:"C" long:"ca" optional:"yes" description:"Path to TLS client CA certificate"`
-		JWTValidatePath string `short:"j" long:"jwt-validate-key" description:"Path to a [JWK[S],PEM]-encoded (determined by file extension) [rsa,ecdsa,ed25519,mldsa] public key used to validate JWTs"`
-
-		/* Output options */
-		Output string `short:"o" long:"output" description:"Log output format" choice:"auto" choice:"pretty" choice:"text" choice:"json" default:"auto"`
-		output.RendererOpts
-	}
-
-	parser := flags.NewParser(&opts, flags.Default)
-	_, err = parser.ParseArgs(argv)
+	opts, err := parseOptions(os.Args[1:])
 	if err != nil {
-		var flagsErr *flags.Error
-		if errors.As(err, &flagsErr) && flagsErr.Type == flags.ErrHelp {
-			os.Exit(0)
-		}
-		panic(err)
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+	if opts == nil { // eg --help
+		os.Exit(0)
 	}
 
 	switch strings.ToLower(opts.Verbosity) {
@@ -252,11 +199,7 @@ func main() {
 		b.PrintErr("Can't give both --passthrough-url and --passthrough-auto")
 		os.Exit(1)
 	}
-	userSet := func(long string) bool {
-		o := parser.FindOptionByLongName(long)
-		return o.IsSet() && !o.IsSetDefault() // Applying a default counts as setting it
-	}
-	if (opts.PassthroughURL != "" || opts.PassthroughAuto) && (userSet("status") || userSet("response-format")) {
+	if (opts.PassthroughURL != "" || opts.PassthroughAuto) && (opts.isSet("status") || opts.isSet("response-format")) {
 		b.PrintErr("--status and --response-format have no effect when passing through; the upstream's response is forwarded")
 		os.Exit(1)
 	}
