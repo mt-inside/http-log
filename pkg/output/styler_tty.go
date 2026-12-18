@@ -619,7 +619,12 @@ func (s TtyStyler) verifiedCertChain(
 func (s TtyStyler) VerifiedServingCertChain(chain []*x509.Certificate, caCerts []*x509.Certificate, validateAddr string, verbose bool) string {
 	return s.verifiedCertChain(chain, caCerts, validateAddr, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, s.certSansRenderer, verbose)
 }
+
+// VerifiedClientCertChain renders chain, verified against caCert. With no caCert there's nothing to verify against (system roots aren't for client certs), so the chain is rendered unverified.
 func (s TtyStyler) VerifiedClientCertChain(chain []*x509.Certificate, caCert *x509.Certificate, verbose bool) string {
+	if caCert == nil && len(chain) != 0 {
+		return s.Info("No client CA configured, so not verifying") + "\n" + s.ClientCertChain(chain)
+	}
 	return s.verifiedCertChain(chain, []*x509.Certificate{caCert}, "", []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, s.certSansRenderer, verbose)
 }
 

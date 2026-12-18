@@ -9,7 +9,11 @@ import (
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,6 +148,60 @@ func TestPublicKeyInfo(t *testing.T) {
 	for _, tc := range tests {
 		if got := PublicKeyInfo(tc.key); got != tc.want {
 			t.Errorf("%T: got %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}
+
+func TestVerifiedClientCertChain(t *testing.T) {
+	newCert := func(cn string, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, crypto.Signer) {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(1),
+			Subject:      pkix.Name{CommonName: cn},
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+		}
+		if parent == nil { // self-signed CA
+			tmpl.IsCA, tmpl.BasicConstraintsValid, tmpl.KeyUsage = true, true, x509.KeyUsageCertSign
+			parent, parentKey = tmpl, key
+		} else {
+			tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert, key
+	}
+	ca, caKey := newCert("ca", nil, nil)
+	otherCA, _ := newCert("other ca", nil, nil)
+	client, _ := newCert("client", ca, caKey)
+
+	s := NewTtyStyler(aurora.New(aurora.WithColors(false)))
+
+	tests := []struct {
+		desc string
+		ca   *x509.Certificate
+		want []string
+	}{
+		{"no CA", nil, []string{"not verifying", "CN=client"}},
+		{"issuing CA", ca, []string{"Validating against: ", "CN=ca", "Cert valid? yes"}},
+		{"other CA", otherCA, []string{"Validating against: ", "CN=other ca", "Cert valid? no"}},
+	}
+	for _, test := range tests {
+		got := s.VerifiedClientCertChain([]*x509.Certificate{client}, test.ca, true)
+		for _, want := range test.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: output lacks %q:\n%s", test.desc, want, got)
+			}
 		}
 	}
 }
