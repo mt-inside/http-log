@@ -9,6 +9,11 @@
 # out/jwt/<alg>: a signing key for JWS alg <alg>, its public key as PEM and JWKS, and some tokens
 #   algs: rs256, es384, eddsa, ml-dsa-65
 #   valid.jwt, expired.jwt, bad-signature.jwt (signed by a different key)
+# out/local: standalone objects for print-cert's local-cert, all from one ecdsa-p384 key
+#   key.pem: the private key then the public key, as two PEM blocks
+#   csr.pem: a CSR signed by that key
+#   openssh-key.pem: the same private key in OpenSSH format
+#   openssh-key-encrypted.pem: the same, protected with passphrase "password" (OpenSSH's own scheme: bcrypt-pbkdf KDF, aes256-ctr by default)
 #
 # ML-DSA needs OpenSSL 3.5+; with older versions those directories are skipped.
 
@@ -22,7 +27,7 @@ done
 
 cd "$(dirname "$0")"
 rm -rf out
-mkdir -p out/tls out/jwt
+mkdir -p out/tls out/jwt out/local
 
 HAVE_MLDSA=true
 if ! $OPENSSL list -signature-algorithms 2>/dev/null | grep -q ML-DSA-65; then
@@ -229,5 +234,28 @@ for dir in rs256 es384 eddsa ml-dsa-65; do
 
 	popd >/dev/null
 done
+
+# =====
+# Local
+# =====
+
+pushd out/local >/dev/null
+
+tls_algo ecdsa-p384 # Not ed25519: OpenSSH < 9 can't load PKCS#8 Ed25519 keys, so ssh-keygen couldn't convert it
+$OPENSSL req -new "${NEWKEY[@]}" -noenc \
+	-subj "/O=http-log test/CN=Test Local" \
+	-keyout private.pem -out csr.pem 2>/dev/null
+cp private.pem openssh-key.pem
+chmod 600 openssh-key.pem # ssh-keygen refuses group/world-readable keys
+ssh-keygen -q -p -N '' -f openssh-key.pem >/dev/null # Re-saves in place, in OpenSSH format
+cp openssh-key.pem openssh-key-encrypted.pem # Inherits mode 600
+ssh-keygen -q -p -P '' -N password -f openssh-key-encrypted.pem >/dev/null
+{
+	cat private.pem
+	$OPENSSL pkey -in private.pem -pubout
+} >key.pem
+rm private.pem
+
+popd >/dev/null
 
 echo "Wrote $(pwd)/out"
