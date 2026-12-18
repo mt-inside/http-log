@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/logrusorgru/aurora/v3"
+	"github.com/logrusorgru/aurora/v4"
 )
 
 func TestUrlPath(t *testing.T) {
@@ -37,7 +37,7 @@ func TestUrlPath(t *testing.T) {
 	}
 
 	// Give this a no-color aurora that won't add any escape codes; we're just testing string construction, not colorization
-	s := NewTtyStyler(aurora.NewAurora(false))
+	s := NewTtyStyler(aurora.New(aurora.WithColors(false)))
 
 	for _, test := range tests {
 		url, _ := url.Parse(test.ip)
@@ -61,7 +61,7 @@ func TestUrl(t *testing.T) {
 		{"/relative/path", "/relative/path"},
 	}
 
-	s := NewTtyStyler(aurora.NewAurora(false))
+	s := NewTtyStyler(aurora.New(aurora.WithColors(false)))
 
 	for _, test := range tests {
 		url, _ := url.Parse(test.ip)
@@ -73,7 +73,7 @@ func TestUrl(t *testing.T) {
 }
 
 func TestTimesAreUTC(t *testing.T) {
-	s := NewTtyStyler(aurora.NewAurora(false))
+	s := NewTtyStyler(aurora.New(aurora.WithColors(false)))
 	// 08:00 in UTC-8 is 16:00Z
 	tm := time.Date(2020, 1, 2, 8, 0, 0, 0, time.FixedZone("PST", -8*60*60))
 
@@ -86,7 +86,7 @@ func TestTimesAreUTC(t *testing.T) {
 }
 
 func TestTimestampRelative(t *testing.T) {
-	s := NewTtyStyler(aurora.NewAurora(false))
+	s := NewTtyStyler(aurora.New(aurora.WithColors(false)))
 	start := time.Date(2020, 1, 2, 8, 0, 0, 0, time.UTC)
 
 	tests := []struct {

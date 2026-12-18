@@ -41,7 +41,7 @@ import (
 
 	"github.com/davecgh/go-spew/spew"
 	"github.com/jessevdk/go-flags"
-	"github.com/logrusorgru/aurora/v3"
+	"github.com/logrusorgru/aurora/v4"
 	"github.com/mattn/go-isatty"
 	"github.com/pires/go-proxyproto"
 	"github.com/prometheus/client_golang/prometheus"
@@ -220,11 +220,11 @@ func main() {
 	var op output.Renderer
 	switch opts.Output {
 	case "text":
-		s := output.NewTtyStyler(aurora.NewAurora(false)) // no color
+		s := output.NewTtyStyler(aurora.New(aurora.WithColors(false))) // no color
 		b = bios.NewTtyBios(s)
 		op = output.NewTtyRenderer(s, opts.RendererOpts)
 	case "pretty":
-		s := output.NewTtyStyler(aurora.NewAurora(true)) // color
+		s := output.NewTtyStyler(aurora.New(aurora.WithColors(true))) // color
 		// TODO: verbosity option
 		b = bios.NewTtyBios(s)
 		op = output.NewTtyRenderer(s, opts.RendererOpts)
@@ -235,7 +235,7 @@ func main() {
 		// op = output.NewLogRenderer(l) // FIXME
 
 		// for now
-		s := output.NewTtyStyler(aurora.NewAurora(false))
+		s := output.NewTtyStyler(aurora.New(aurora.WithColors(false)))
 		b = bios.NewTtyBios(s)
 		op = output.NewTtyRenderer(s, opts.RendererOpts)
 	default:

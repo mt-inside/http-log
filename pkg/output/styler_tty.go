@@ -15,14 +15,14 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/logrusorgru/aurora/v3"
+	"github.com/logrusorgru/aurora/v4"
 
 	"github.com/mt-inside/http-log/pkg/codec"
 	"github.com/mt-inside/http-log/pkg/utils"
 )
 
 type TtyStyler struct {
-	au aurora.Aurora
+	au *aurora.Aurora
 }
 
 const (
@@ -45,7 +45,7 @@ const (
 	BrightStyle   aurora.Color = aurora.WhiteFg | aurora.BrightFg
 )
 
-func NewTtyStyler(au aurora.Aurora) TtyStyler {
+func NewTtyStyler(au *aurora.Aurora) TtyStyler {
 	return TtyStyler{
 		au: au,
 	}

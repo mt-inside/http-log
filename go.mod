@@ -9,7 +9,7 @@ require (
 	github.com/go-logr/zapr v1.3.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jessevdk/go-flags v1.6.1
-	github.com/logrusorgru/aurora/v3 v3.0.0
+	github.com/logrusorgru/aurora/v4 v4.0.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mt-inside/go-jwks v0.3.0
 	github.com/mt-inside/go-usvc v0.0.7
