@@ -49,8 +49,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/tetratelabs/telemetry"
 	"github.com/tetratelabs/telemetry/scope"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 
 	"github.com/mt-inside/http-log/internal/build"
 	"github.com/mt-inside/http-log/internal/ctxt"
@@ -373,20 +371,27 @@ func main() {
 	proxyLis := &proxyproto.Listener{
 		Listener:          lis,
 		ReadHeaderTimeout: opts.ServeTimeout,
+		// Accept connections with or without a PROXY header, from anyone: we're a debugging tool, so take whatever arrives.
+		// go-proxyproto's default became REQUIRE after v0.7, which rejects direct clients.
+		ConnPolicy: func(proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) { return proxyproto.USE, nil },
 	}
 	defer proxyLis.Close()
 
-	srv2 := &http2.Server{
-		IdleTimeout: 0,
-	}
+	// HTTP/2 over TLS is negotiated by ALPN (see NextProtos below).
+	// Plaintext HTTP/2 has to be prior-knowledge: net/http doesn't support HTTP/1.1's Upgrade: h2c (which RFC 9113 deprecated), so such requests are served as HTTP/1.1.
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetHTTP2(!opts.Http11)
+	protocols.SetUnencryptedHTTP2(!opts.Http11)
 
 	srv := &http.Server{
+		Protocols:         &protocols,
 		ReadHeaderTimeout: opts.ServeTimeout, // Time for reading request headers (docs are unclear but seemingly subsumed into ReadTimeout)
 		ReadTimeout:       opts.ServeTimeout, // Time for reading request headers + body
 		WriteTimeout:      opts.ServeTimeout, // Time for writing response (headers + body)
 		IdleTimeout:       0,                 // Time between requests before the connection is dropped, when keep-alives are used.
 		ErrorLog:          stdlog.New(tlsErrorCatcher{timestamps: opts.Timestamps != "none"}, "", 0),
-		Handler:           utils.Ternary(opts.Http11, loggingMux, h2c.NewHandler(loggingMux, srv2)), // This lib is tres useful. It handles upgrades from h1 using `Upgrade: h2c`, and also makes immediate-h2 work, I guess by spotting the PRI method and hijacking. It even arranges for BaseContext and ConnContext to be called, which I couldn't figure out driving http2 manually
+		Handler:           loggingMux,
 		// Called when the http server starts listening.
 		// Not called by http2.ServeCon
 		BaseContext: func(l net.Listener) context.Context {
@@ -505,8 +510,8 @@ func main() {
 		log.Info("Server shutting down")
 	} else {
 		b.Unwrap(srv.Serve(proxyLis))
-		// The h2c library is magic and handles h2/plaintext, even those without prior Upgrade requests.
-		// However if you did wanna do h2 manually, this is how (since I went to the effort of working it out):
+		// net/http serves plaintext h2 itself (see Protocols above), calling BaseContext and ConnContext as for h1.
+		// However if you did wanna do h2 manually, with the now-deprecated x/net/http2, this is how (since I went to the effort of working it out):
 		// for {
 		// 	conn, err := proxyLis.Accept()
 		// 	b.Unwrap(err)

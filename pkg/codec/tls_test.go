@@ -350,7 +350,7 @@ func TestKeyFingerprints(t *testing.T) {
 		{"ECDSA:P-224", &p224.PublicKey, false},
 		{"Ed25519", k.ed25519.Public(), true},
 		{"X25519", k.x25519.PublicKey(), false},
-		{"ML-DSA:65", k.mldsa.PublicKey(), false},
+		{"ML-DSA:65", k.mldsa.PublicKey(), true},
 	}
 
 	for _, test := range tests {

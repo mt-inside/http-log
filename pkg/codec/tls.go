@@ -341,7 +341,7 @@ func SPKIFingerprint(key crypto.PublicKey) (string, error) {
 }
 
 // SSHFingerprint is key's OpenSSH SHA256 fingerprint, as printed by ssh-keygen -l.
-// Errors for key types SSH can't represent, eg ML-DSA, X25519, ECDSA:P-224.
+// Errors for key types SSH can't represent, eg X25519, ECDSA:P-224. ML-DSA is supported, per draft-sfluhrer-ssh-mldsa.
 func SSHFingerprint(key crypto.PublicKey) (string, error) {
 	sshKey, err := ssh.NewPublicKey(key)
 	if err != nil {
