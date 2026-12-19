@@ -86,11 +86,113 @@ func ParsePublicKeyBlock(block *pem.Block) (crypto.PublicKey, error) {
 		return cert.PublicKey, nil
 	default:
 		var info spki
-		if unmarshalAll(block.Bytes, &info) == nil && info.Algorithm.Algorithm.Equal(oidDSA) {
+		wellFormed := unmarshalAll(block.Bytes, &info) == nil
+		if wellFormed && info.Algorithm.Algorithm.Equal(oidDSA) {
 			return parseDSAPublicKey(info.Algorithm, info.PublicKey)
 		}
-		return x509.ParsePKIXPublicKey(block.Bytes)
+		key, err := x509.ParsePKIXPublicKey(block.Bytes)
+		if err != nil && wellFormed {
+			if name, supported := keyAlgorithm(info.Algorithm, info.PublicKey.RightAlign(), nil); !supported {
+				return nil, &UnsupportedKeyAlgorithmError{Algorithm: name, SPKIFingerprint: sha256Base64(block.Bytes)}
+			}
+		}
+		return key, err
 	}
+}
+
+// UnsupportedKeyAlgorithmError is returned by ParsePublicKeyBlock and ParsePrivateKeyBlock for well-formed PKIX and PKCS#8 keys whose algorithm (or elliptic curve) Go doesn't support, with what can be learned without parsing the key itself.
+type UnsupportedKeyAlgorithmError struct {
+	// Algorithm is named like output.PublicKeyInfo, eg "Ed448", "ECDSA:secp256k1", "ML-KEM:768", else it's the OID
+	Algorithm string
+	// SPKIFingerprint is as SPKIFingerprint's, if the public key is known: always for public keys; for private keys, if the PKCS#8 includes it. Else empty
+	SPKIFingerprint string
+}
+
+func (e *UnsupportedKeyAlgorithmError) Error() string {
+	return "unsupported key algorithm " + e.Algorithm
+}
+
+// Key algorithms, named like output.PublicKeyInfo. Those Go supports are in supportedKeyAlgorithms.
+var keyAlgorithms = map[string]string{
+	"1.2.840.113549.1.1.1":    "RSA",
+	"1.2.840.113549.1.1.10":   "RSA-PSS",
+	"1.2.840.10040.4.1":       "DSA",
+	"1.2.840.10045.2.1":       "ECDSA",
+	"1.2.840.113549.1.3.1":    "DH",
+	"1.2.840.10046.2.1":       "DH:X9.42",
+	"1.3.101.110":             "ECDH:X25519",
+	"1.3.101.111":             "ECDH:X448",
+	"1.3.101.112":             "Ed25519",
+	"1.3.101.113":             "Ed448",
+	"2.16.840.1.101.3.4.3.17": "ML-DSA:44",
+	"2.16.840.1.101.3.4.3.18": "ML-DSA:65",
+	"2.16.840.1.101.3.4.3.19": "ML-DSA:87",
+	"2.16.840.1.101.3.4.4.1":  "ML-KEM:512",
+	"2.16.840.1.101.3.4.4.2":  "ML-KEM:768",
+	"2.16.840.1.101.3.4.4.3":  "ML-KEM:1024",
+	"2.16.840.1.101.3.4.3.20": "SLH-DSA:SHA2-128s",
+	"2.16.840.1.101.3.4.3.21": "SLH-DSA:SHA2-128f",
+	"2.16.840.1.101.3.4.3.22": "SLH-DSA:SHA2-192s",
+	"2.16.840.1.101.3.4.3.23": "SLH-DSA:SHA2-192f",
+	"2.16.840.1.101.3.4.3.24": "SLH-DSA:SHA2-256s",
+	"2.16.840.1.101.3.4.3.25": "SLH-DSA:SHA2-256f",
+	"2.16.840.1.101.3.4.3.26": "SLH-DSA:SHAKE-128s",
+	"2.16.840.1.101.3.4.3.27": "SLH-DSA:SHAKE-128f",
+	"2.16.840.1.101.3.4.3.28": "SLH-DSA:SHAKE-192s",
+	"2.16.840.1.101.3.4.3.29": "SLH-DSA:SHAKE-192f",
+	"2.16.840.1.101.3.4.3.30": "SLH-DSA:SHAKE-256s",
+	"2.16.840.1.101.3.4.3.31": "SLH-DSA:SHAKE-256f",
+	"1.2.643.7.1.1.1.1":       "GOST-2012:256",
+	"1.2.643.7.1.1.1.2":       "GOST-2012:512",
+}
+
+var supportedKeyAlgorithms = []string{"RSA", "DSA", "ECDH:X25519", "Ed25519", "ML-DSA:44", "ML-DSA:65", "ML-DSA:87"} // ECDSA depends on the curve
+
+// Named elliptic curves. Those Go supports are in supportedCurves.
+var curves = map[string]string{
+	"1.3.132.0.33":          "P-224",
+	"1.2.840.10045.3.1.7":   "P-256",
+	"1.3.132.0.34":          "P-384",
+	"1.3.132.0.35":          "P-521",
+	"1.3.132.0.10":          "secp256k1",
+	"1.3.36.3.3.2.8.1.1.7":  "brainpoolP256r1",
+	"1.3.36.3.3.2.8.1.1.11": "brainpoolP384r1",
+	"1.3.36.3.3.2.8.1.1.13": "brainpoolP512r1",
+	"1.2.156.10197.1.301":   "SM2",
+}
+
+var supportedCurves = []string{"P-224", "P-256", "P-384", "P-521"}
+
+// curveName names an EC parameters field (RFC 5480 2.1.1): a named curve's name or OID, or "<explicit curve>"
+func curveName(params []byte) string {
+	var oid asn1.ObjectIdentifier
+	if unmarshalAll(params, &oid) != nil {
+		return "<explicit curve>" // specifiedCurve; or implicitCurve, which PKIX forbids
+	}
+	return oidName(oid, curves)
+}
+
+// keyAlgorithm names a key's algorithm, and reports whether Go supports it.
+// pubKey and privKey are the encoded keys, if known, for algorithms whose size is in the key itself (RSA-PSS).
+func keyAlgorithm(algo pkix.AlgorithmIdentifier, pubKey, privKey []byte) (name string, supported bool) {
+	name = oidName(algo.Algorithm, keyAlgorithms)
+	switch name {
+	case "ECDSA":
+		curve := curveName(algo.Parameters.FullBytes)
+		return name + ":" + curve, slices.Contains(supportedCurves, curve)
+	case "RSA-PSS":
+		if k, err := x509.ParsePKCS1PublicKey(pubKey); err == nil {
+			name = fmt.Sprintf("%s:%d", name, k.Size()*8)
+		} else if k, err := x509.ParsePKCS1PrivateKey(privKey); err == nil {
+			name = fmt.Sprintf("%s:%d", name, k.Size()*8)
+		}
+	}
+	return name, slices.Contains(supportedKeyAlgorithms, name)
+}
+
+func sha256Base64(der []byte) string {
+	sum := sha256.Sum256(der)
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // spki is SubjectPublicKeyInfo (RFC 5280 4.1)
@@ -290,7 +392,8 @@ var oidsMLDSA = []asn1.ObjectIdentifier{
 // parsePKCS8 is x509.ParsePKCS8PrivateKey, plus DSA keys, and ML-DSA keys holding both the seed and the expanded key (OpenSSL's default), which Go rejects
 func parsePKCS8(der []byte) (any, error) {
 	var info pkcs8
-	if unmarshalAll(der, &info) == nil && info.Algorithm.Algorithm.Equal(oidDSA) {
+	wellFormed := unmarshalAll(der, &info) == nil
+	if wellFormed && info.Algorithm.Algorithm.Equal(oidDSA) {
 		return parseDSAPKCS8(info)
 	}
 	key, err := x509.ParsePKCS8PrivateKey(der)
@@ -299,6 +402,17 @@ func parsePKCS8(der []byte) (any, error) {
 	}
 	if seedOnly, ok := mldsaSeedOnly(der); ok {
 		return x509.ParsePKCS8PrivateKey(seedOnly)
+	}
+	if wellFormed {
+		if name, supported := keyAlgorithm(info.Algorithm, nil, info.PrivateKey); !supported {
+			unsupported := &UnsupportedKeyAlgorithmError{Algorithm: name}
+			if info.PublicKey.BitLength != 0 {
+				if spkiDER, err := asn1.Marshal(spki{info.Algorithm, info.PublicKey}); err == nil {
+					unsupported.SPKIFingerprint = sha256Base64(spkiDER)
+				}
+			}
+			return nil, unsupported
+		}
 	}
 	return nil, err
 }
@@ -502,8 +616,7 @@ func SPKIFingerprint(key crypto.PublicKey) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(der)
-	return base64.StdEncoding.EncodeToString(sum[:]), nil
+	return sha256Base64(der), nil
 }
 
 // SSHFingerprint is key's OpenSSH SHA256 fingerprint, as printed by ssh-keygen -l.

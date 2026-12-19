@@ -396,6 +396,27 @@ func (s TtyStyler) EncryptedPrivateKey(e *codec.EncryptedPrivateKeyError) string
 	return b.String()
 }
 
+// UnsupportedKey renders what's known about a key whose algorithm Go doesn't support. kind is eg "public key".
+func (s TtyStyler) UnsupportedKey(kind string, e *codec.UnsupportedKeyAlgorithmError) string {
+	var b IndentingBuilder
+
+	b.Printf("%s %s (%s)", kind, s.Noun(e.Algorithm), s.Warn("algorithm not supported by Go"))
+	b.NewLine()
+	b.Indent()
+
+	b.Tabs()
+	if e.SPKIFingerprint != "" {
+		b.Printf("spki sha256: %s", s.Bright(e.SPKIFingerprint))
+	} else {
+		b.Printf("spki sha256: %s", s.Info("<n/a>"))
+	}
+	b.NewLine()
+
+	b.Dedent()
+
+	return b.String()
+}
+
 func (s TtyStyler) keyFingerprints(b *IndentingBuilder, key crypto.PublicKey) {
 	b.Tabs()
 	if fp, err := codec.SPKIFingerprint(key); err == nil {

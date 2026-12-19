@@ -212,12 +212,52 @@ func TestParsePublicKeyErrors(t *testing.T) {
 		{"malformed PKIX", block("PUBLIC KEY"), "syntax error"},
 		{"malformed PKCS#1", block("RSA PUBLIC KEY"), "syntax error"},
 		{"malformed certificate", block("CERTIFICATE"), "malformed certificate"},
-		{"unsupported algorithm", fixture(t, "ed448-public-key.pem"), "unknown public key algorithm"}, // Not a certificate parsing error
 	}
 	for _, test := range tests {
 		got, err := ParsePublicKey(test.input)
 		if got != nil || err == nil || !strings.Contains(err.Error(), test.wantErr) {
 			t.Errorf("%s: want error containing %q, got %T, %v", test.name, test.wantErr, got, err)
+		}
+	}
+}
+
+func TestUnsupportedKeyAlgorithms(t *testing.T) {
+	tests := []struct {
+		file            string
+		wantAlgorithm   string
+		wantFingerprint bool
+	}{
+		{"ed448-public-key.pem", "Ed448", true},
+		{"ed448-private-key.pem", "Ed448", false},
+		{"x448-public-key.pem", "ECDH:X448", true},
+		{"mlkem768-public-key.pem", "ML-KEM:768", true},
+		{"mlkem768-private-key.pem", "ML-KEM:768", false},
+		{"rsapss-public-key.pem", "RSA-PSS:2048", true},
+		{"secp256k1-public-key.pem", "ECDSA:secp256k1", true},
+	}
+	for _, test := range tests {
+		input := fixture(t, test.file)
+		block, _ := pem.Decode(input)
+		var err error
+		if strings.Contains(test.file, "private") {
+			_, err = ParsePrivateKey(input)
+		} else {
+			_, err = ParsePublicKey(input)
+		}
+		got, ok := errors.AsType[*UnsupportedKeyAlgorithmError](err)
+		if !ok {
+			t.Errorf("%s: want UnsupportedKeyAlgorithmError, got %v", test.file, err)
+			continue
+		}
+		if got.Algorithm != test.wantAlgorithm {
+			t.Errorf("%s: want algorithm %q, got %q", test.file, test.wantAlgorithm, got.Algorithm)
+		}
+		var wantFingerprint string
+		if test.wantFingerprint {
+			wantFingerprint = sha256Base64(block.Bytes) // The public key's SPKI is the whole block
+		}
+		if got.SPKIFingerprint != wantFingerprint {
+			t.Errorf("%s: want fingerprint %q, got %q", test.file, wantFingerprint, got.SPKIFingerprint)
 		}
 	}
 }
