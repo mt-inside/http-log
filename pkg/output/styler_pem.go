@@ -3,6 +3,8 @@ package output
 // Renderers for the contents of PEM blocks other than certificates and keys.
 
 import (
+	"crypto/x509"
+	"encoding/hex"
 	"fmt"
 
 	"github.com/mt-inside/http-log/pkg/codec"
@@ -39,4 +41,30 @@ func (s TtyStyler) DomainParameters(p *codec.DomainParameters) string {
 		str += fmt.Sprintf(", generator %s", s.Number(p.G)) // Small, eg 2; X9.42 and DSA's are as big as the prime, so aren't shown
 	}
 	return str + "\n"
+}
+
+// TrustSettings renders OpenSSL's trust settings for cert
+func (s TtyStyler) TrustSettings(cert *x509.Certificate, t *codec.TrustSettings) string {
+	var b IndentingBuilder
+
+	b.Printf("OpenSSL trust settings for %s", s.Addr(cert.Subject.String()))
+	b.NewLine()
+	b.Indent()
+
+	if t == nil {
+		b.Line(s.Info("<none>"))
+	} else {
+		if t.Alias != "" {
+			b.Linef("alias: %s", s.Noun(t.Alias))
+		}
+		b.Linef("trusted for: %s", s.ListFull(t.Trusted, OkStyle))
+		b.Linef("rejected for: %s", s.ListFull(t.Rejected, FailStyle))
+		if len(t.KeyID) != 0 {
+			b.Linef("key id: %s", s.Bright(hex.EncodeToString(t.KeyID)))
+		}
+	}
+
+	b.Dedent()
+
+	return b.String()
 }

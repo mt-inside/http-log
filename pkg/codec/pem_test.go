@@ -83,3 +83,43 @@ func TestParseParametersErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTrustedCertificate(t *testing.T) {
+	tests := []struct {
+		desc  string
+		input []byte
+		want  *TrustSettings
+	}{
+		{"with trust settings", fixtureBlock(t, "trusted-certificate.pem", "TRUSTED CERTIFICATE"), &TrustSettings{Trusted: []string{"serverAuth", "clientAuth"}, Rejected: []string{"emailProtection"}, Alias: "My CA"}},
+		{"without", fixtureBlock(t, "ca.pem", "CERTIFICATE"), nil},
+	}
+	for _, test := range tests {
+		cert, trust, err := ParseTrustedCertificate(test.input)
+		if err != nil {
+			t.Errorf("%s: %v", test.desc, err)
+			continue
+		}
+		if cert.Subject.CommonName != "Test CA" {
+			t.Errorf("%s: want CN Test CA, got %s", test.desc, cert.Subject)
+		}
+		if !reflect.DeepEqual(trust, test.want) {
+			t.Errorf("%s: want %+v, got %+v", test.desc, test.want, trust)
+		}
+	}
+
+	ca := fixtureBlock(t, "ca.pem", "CERTIFICATE")
+	errTests := []struct {
+		desc    string
+		input   []byte
+		wantErr string
+	}{
+		{"malformed", []byte{0}, "syntax error"},
+		{"malformed certificate", []byte{0x30, 0x00}, "x509"},
+		{"malformed trust settings", append(append([]byte{}, ca...), 0x04, 0x00), "invalid trust settings"},
+	}
+	for _, test := range errTests {
+		if _, _, err := ParseTrustedCertificate(test.input); err == nil || !strings.Contains(err.Error(), test.wantErr) {
+			t.Errorf("%s: want error containing %q, got %v", test.desc, test.wantErr, err)
+		}
+	}
+}

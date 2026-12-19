@@ -74,6 +74,14 @@ func (d *describer) block(block *pem.Block) error {
 		}
 		d.certs = append(d.certs, cert)
 
+	case "TRUSTED CERTIFICATE":
+		cert, trust, err := codec.ParseTrustedCertificate(block.Bytes)
+		if err != nil {
+			return err
+		}
+		d.certs = append(d.certs, cert)
+		d.emit(s.TrustSettings(cert, trust))
+
 	case "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST":
 		csr, err := x509.ParseCertificateRequest(block.Bytes)
 		if err != nil {

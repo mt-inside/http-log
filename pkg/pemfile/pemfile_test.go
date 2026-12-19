@@ -35,6 +35,7 @@ func TestDescribe(t *testing.T) {
 	}{
 		{"leaf.pem", []string{"0: [", "CN=leaf.example", "SANs: DNS leaf.example"}},
 		{"x509-certificate.pem", []string{"CN=leaf.example"}},
+		{"trusted-certificate.pem", []string{"OpenSSL trust settings for CN=Test CA", "alias: My CA", "trusted for: serverAuth, clientAuth", "rejected for: emailProtection", "0: [", "CN=Test CA"}},
 		{"new-certificate-request.pem", []string{"sub: CN=leaf.example"}},
 		{"rsa-public-key-pkcs1.pem", []string{"public key RSA:2048", "spki sha256: "}},
 		{"dsa-public-key.pem", []string{"public key DSA:1024"}},
