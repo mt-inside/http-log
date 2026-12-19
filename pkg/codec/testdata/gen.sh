@@ -39,7 +39,8 @@ openssl ca -config "$tmp/ca.cnf" -gencrl -cert ca.pem -keyfile "$tmp/ca.key" -ou
 # PKCS#7 certs-only bundle (leaf, CA, and the CRL), and CMS signed and enveloped data
 openssl crl2pkcs7 -in crl.pem -certfile leaf.pem -certfile ca.pem -out pkcs7.pem
 echo hello >"$tmp/msg"
-openssl cms -sign -in "$tmp/msg" -signer leaf.pem -inkey "$tmp/leaf.key" -certfile ca.pem -outform PEM -out cms-signed.pem
+openssl cms -sign -nodetach -in "$tmp/msg" -signer leaf.pem -inkey "$tmp/leaf.key" -certfile ca.pem -outform PEM -out cms-signed.pem
+openssl cms -sign -in "$tmp/msg" -signer leaf.pem -inkey "$tmp/leaf.key" -outform PEM -out cms-signed-detached.pem
 openssl cms -encrypt -in "$tmp/msg" -aes256 -outform PEM -out cms-enveloped.pem leaf.pem
 openssl cms -sign -in "$tmp/msg" -signer leaf.pem -inkey "$tmp/leaf.key" -outform PEM -stream -out cms-signed-ber.pem # BER, indefinite lengths
 

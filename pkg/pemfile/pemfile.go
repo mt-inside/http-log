@@ -13,7 +13,8 @@ import (
 )
 
 // Describe renders each PEM block in data, in order, separated by blank lines.
-// Certificates are rendered after the other blocks, grouped into chains, then CRLs, with their signatures checked if their issuer's certificate is in data.
+// Certificates (including those in PKCS #7 / CMS structures) are rendered after the other blocks, grouped into chains,
+// then CRLs (likewise), with their signatures checked if their issuer's certificate is in data.
 //
 // Blocks that can't be parsed are rendered as errors, which are also returned, and the rest are still rendered.
 // Block types that aren't known are rendered as warnings, but aren't errors.
@@ -126,6 +127,15 @@ func (d *describer) block(block *pem.Block) error {
 			return err
 		}
 		d.crls = append(d.crls, crl)
+
+	case "PKCS7", "CMS":
+		p7, err := codec.ParsePKCS7(block.Bytes)
+		if err != nil {
+			return err
+		}
+		d.certs = append(d.certs, p7.Certificates...)
+		d.crls = append(d.crls, p7.CRLs...)
+		d.emit(s.PKCS7(p7))
 
 	case "EC PARAMETERS":
 		params, err := codec.ParseECParameters(block.Bytes)

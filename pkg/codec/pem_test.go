@@ -154,3 +154,49 @@ func TestCRLIssuer(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePKCS7(t *testing.T) {
+	type want struct {
+		contentType, encapType string
+		signedData, detached   bool
+		certs, crls, signers   int
+	}
+	tests := []struct {
+		file, typ string
+		want      want
+	}{
+		{"pkcs7.pem", "PKCS7", want{"signed data", "data", true, true, 2, 1, 0}},
+		{"cms-signed.pem", "CMS", want{"signed data", "data", true, false, 2, 0, 1}},
+		{"cms-signed-detached.pem", "CMS", want{"signed data", "data", true, true, 1, 0, 1}},
+		{"cms-enveloped.pem", "CMS", want{contentType: "enveloped data"}},
+	}
+	for _, test := range tests {
+		p, err := ParsePKCS7(fixtureBlock(t, test.file, test.typ))
+		if err != nil {
+			t.Errorf("%s: %v", test.file, err)
+			continue
+		}
+		got := want{p.ContentType, p.EncapsulatedContentType, p.SignedData, p.Detached, len(p.Certificates), len(p.CRLs), p.Signers}
+		if got != test.want {
+			t.Errorf("%s: want %+v, got %+v", test.file, test.want, got)
+		}
+	}
+
+	signed := fixtureBlock(t, "cms-signed.pem", "CMS")
+	errTests := []struct {
+		desc    string
+		input   []byte
+		wantErr string
+	}{
+		{"BER", fixtureBlock(t, "cms-signed-ber.pem", "CMS"), "BER indefinite-length encoding isn't supported"},
+		{"malformed", []byte{0}, "malformed ContentInfo"},
+		{"trailing data", append(append([]byte{}, signed...), 0), "trailing data"},
+		{"truncated", signed[:len(signed)-10], "malformed ContentInfo"},
+		{"signed data without content", []byte{0x30, 0x0b, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02}, "malformed content"},
+	}
+	for _, test := range errTests {
+		if p, err := ParsePKCS7(test.input); err == nil || !strings.Contains(err.Error(), test.wantErr) {
+			t.Errorf("%s: want error containing %q, got %+v, %v", test.desc, test.wantErr, p, err)
+		}
+	}
+}

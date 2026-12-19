@@ -26,7 +26,7 @@ func fixture(t *testing.T, name string) []byte {
 }
 
 // unparseable are fixtures that are meant to fail
-var unparseable = []string{"mldsa44-expanded.pem"}
+var unparseable = []string{"mldsa44-expanded.pem", "cms-signed-ber.pem"}
 
 func TestDescribe(t *testing.T) {
 	tests := []struct {
@@ -37,6 +37,10 @@ func TestDescribe(t *testing.T) {
 		{"x509-certificate.pem", []string{"CN=leaf.example"}},
 		{"trusted-certificate.pem", []string{"OpenSSL trust settings for CN=Test CA", "alias: My CA", "trusted for: serverAuth, clientAuth", "rejected for: emailProtection", "0: [", "CN=Test CA"}},
 		{"new-certificate-request.pem", []string{"sub: CN=leaf.example"}},
+		{"pkcs7.pem", []string{"PKCS#7/CMS signed data (certificates and CRLs only)", "certificates: 2", "CRLs: 1", "CN=leaf.example", "CN=Test CA", "CRL [", "signature: verified with CN=Test CA's key"}},
+		{"cms-signed.pem", []string{"PKCS#7/CMS signed data\n", "certificates: 2", "signers: 1 (signatures not verified)", "content: data, encapsulated", "CN=leaf.example"}},
+		{"cms-signed-detached.pem", []string{"signers: 1 (signatures not verified)", "content: data, detached"}},
+		{"cms-enveloped.pem", []string{"PKCS#7/CMS enveloped data (contents not described)"}},
 		{"crl.pem+ca.pem", []string{"CN=Test CA", "CRL [", "signature: verified with CN=Test CA's key"}},
 		{"crl.pem", []string{"CRL [", "CN=Test CA number 5 sig ECDSA-SHA256", "signature: issuer's certificate not in input", "revoked: 2", "1001 at 2025-01-02 03:04:05Z: key compromise", "2002 at 2025-02-03 04:05:06Z\n"}},
 		{"rsa-public-key-pkcs1.pem", []string{"public key RSA:2048", "spki sha256: "}},
@@ -105,6 +109,7 @@ func TestDescribeErrors(t *testing.T) {
 			[]string{"block 1 (PUBLIC KEY): ", "block 2 (PRIVATE KEY): x509: semi-expanded ML-DSA private keys"},
 			[]string{"Error block 1 (PUBLIC KEY)", "Error block 2 (PRIVATE KEY)", "CN=leaf.example"},
 		},
+		{"BER", fixture(t, "cms-signed-ber.pem"), []string{"block 1 (CMS): BER indefinite-length encoding isn't supported"}, nil},
 		{"malformed certificate", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte{0}}), []string{"block 1 (CERTIFICATE): x509: malformed certificate"}, nil},
 	}
 	for _, test := range tests {

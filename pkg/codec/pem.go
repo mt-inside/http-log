@@ -10,6 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+
+	"golang.org/x/crypto/cryptobyte"
+	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
 // ECParameters are an "EC PARAMETERS" block's: the curve a key uses.
@@ -183,4 +186,159 @@ func CRLIssuer(crl *x509.RevocationList, certs []*x509.Certificate) (*x509.Certi
 		}
 	}
 	return first, firstErr
+}
+
+// PKCS7 is a PKCS #7 / CMS ContentInfo (RFC 5652), from a "PKCS7" or "CMS" block. Only signed data's contents are parsed, and its signatures aren't verified.
+type PKCS7 struct {
+	// ContentType is eg "signed data", else the OID
+	ContentType string
+	// SignedData is whether it's signed data, whose contents are parsed into the remaining fields
+	SignedData bool
+
+	Certificates      []*x509.Certificate
+	OtherCertificates int // Certificates that aren't X.509, eg attribute certificates, which aren't parsed
+	CRLs              []*x509.RevocationList
+	OtherCRLs         int // Revocation info that isn't a CRL, eg OCSP responses, which isn't parsed
+	Signers           int
+	// EncapsulatedContentType is the signed content's type, eg "data"
+	EncapsulatedContentType string
+	// Detached is whether the signed content is absent: it is for certs-only bundles, and detached signatures
+	Detached bool
+}
+
+// CMS content types (RFC 5652, RFC 3161)
+var cmsContentTypes = map[string]string{
+	"1.2.840.113549.1.7.1":       "data",
+	"1.2.840.113549.1.7.2":       "signed data",
+	"1.2.840.113549.1.7.3":       "enveloped data",
+	"1.2.840.113549.1.7.4":       "signed and enveloped data",
+	"1.2.840.113549.1.7.5":       "digested data",
+	"1.2.840.113549.1.7.6":       "encrypted data",
+	"1.2.840.113549.1.9.16.1.2":  "authenticated data",
+	"1.2.840.113549.1.9.16.1.4":  "timestamp token info",
+	"1.2.840.113549.1.9.16.1.9":  "compressed data",
+	"1.2.840.113549.1.9.16.1.23": "authenticated enveloped data",
+}
+
+var oidSignedData = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
+
+// ErrBER is returned for BER's indefinite-length encoding, which isn't supported (cryptobyte reads only DER)
+var ErrBER = errors.New("BER indefinite-length encoding isn't supported; convert it to DER, eg with openssl cms -cmsout -inform PEM -outform PEM")
+
+// readASN1 reads an element of type tag from s into out, naming it what in any error
+func readASN1(s, out *cryptobyte.String, tag cbasn1.Tag, what string) error {
+	if s.ReadASN1(out, tag) {
+		return nil
+	}
+	if len(*s) >= 2 && (*s)[1] == 0x80 {
+		return ErrBER
+	}
+	return fmt.Errorf("malformed %s", what)
+}
+
+// readOptionalASN1 is readASN1 for an optional element
+func readOptionalASN1(s, out *cryptobyte.String, tag cbasn1.Tag, what string) error {
+	if !s.PeekASN1Tag(tag) {
+		*out = nil
+		return nil
+	}
+	return readASN1(s, out, tag, what)
+}
+
+// ParsePKCS7 parses a "PKCS7" or "CMS" block's contents.
+func ParsePKCS7(der []byte) (*PKCS7, error) {
+	input := cryptobyte.String(der)
+	var contentInfo cryptobyte.String
+	if err := readASN1(&input, &contentInfo, cbasn1.SEQUENCE, "ContentInfo"); err != nil {
+		return nil, err
+	}
+	if !input.Empty() {
+		return nil, errors.New("trailing data after ContentInfo")
+	}
+	var contentType asn1.ObjectIdentifier
+	if !contentInfo.ReadASN1ObjectIdentifier(&contentType) {
+		return nil, errors.New("malformed content type")
+	}
+	p := &PKCS7{ContentType: oidName(contentType, cmsContentTypes)}
+	if !contentType.Equal(oidSignedData) {
+		return p, nil
+	}
+	p.SignedData = true
+
+	var content, signedData, digestAlgorithms, encap, certs, crls, signers cryptobyte.String
+	var version int64
+	if err := readASN1(&contentInfo, &content, cbasn1.Tag(0).ContextSpecific().Constructed(), "content"); err != nil {
+		return nil, err
+	}
+	if err := readASN1(&content, &signedData, cbasn1.SEQUENCE, "SignedData"); err != nil {
+		return nil, err
+	}
+	if !signedData.ReadASN1Integer(&version) {
+		return nil, errors.New("malformed SignedData version")
+	}
+	if err := readASN1(&signedData, &digestAlgorithms, cbasn1.SET, "digest algorithms"); err != nil {
+		return nil, err
+	}
+	if err := readASN1(&signedData, &encap, cbasn1.SEQUENCE, "encapsulated content"); err != nil {
+		return nil, err
+	}
+	var encapType asn1.ObjectIdentifier
+	if !encap.ReadASN1ObjectIdentifier(&encapType) {
+		return nil, errors.New("malformed encapsulated content type")
+	}
+	p.EncapsulatedContentType = oidName(encapType, cmsContentTypes)
+	p.Detached = encap.Empty()
+
+	if err := readOptionalASN1(&signedData, &certs, cbasn1.Tag(0).ContextSpecific().Constructed(), "certificates"); err != nil {
+		return nil, err
+	}
+	for i := 0; !certs.Empty(); i++ {
+		var cert cryptobyte.String
+		var tag cbasn1.Tag
+		if !certs.ReadAnyASN1Element(&cert, &tag) {
+			return nil, fmt.Errorf("malformed certificate %d", i)
+		}
+		if tag != cbasn1.SEQUENCE { // Not an X.509 certificate, but one of the other CertificateChoices
+			p.OtherCertificates++
+			continue
+		}
+		c, err := x509.ParseCertificate(cert)
+		if err != nil {
+			return nil, fmt.Errorf("certificate %d: %w", i, err)
+		}
+		p.Certificates = append(p.Certificates, c)
+	}
+
+	if err := readOptionalASN1(&signedData, &crls, cbasn1.Tag(1).ContextSpecific().Constructed(), "CRLs"); err != nil {
+		return nil, err
+	}
+	for i := 0; !crls.Empty(); i++ {
+		var crl cryptobyte.String
+		var tag cbasn1.Tag
+		if !crls.ReadAnyASN1Element(&crl, &tag) {
+			return nil, fmt.Errorf("malformed CRL %d", i)
+		}
+		if tag != cbasn1.SEQUENCE { // Not a CRL, but another RevocationInfoChoice
+			p.OtherCRLs++
+			continue
+		}
+		c, err := x509.ParseRevocationList(crl)
+		if err != nil {
+			return nil, fmt.Errorf("CRL %d: %w", i, err)
+		}
+		p.CRLs = append(p.CRLs, c)
+	}
+
+	if err := readASN1(&signedData, &signers, cbasn1.SET, "signer infos"); err != nil {
+		return nil, err
+	}
+	for !signers.Empty() {
+		var signer cryptobyte.String
+		if !signers.ReadASN1(&signer, cbasn1.SEQUENCE) {
+			return nil, fmt.Errorf("malformed signer info %d", p.Signers)
+		}
+		p.Signers++
+	}
+
+	return p, nil
 }

@@ -132,3 +132,40 @@ func (s TtyStyler) RevocationList(crl *x509.RevocationList, issuer *x509.Certifi
 
 	return b.String()
 }
+
+// PKCS7 renders a PKCS #7 / CMS structure's summary. Its certificates and CRLs aren't rendered here.
+func (s TtyStyler) PKCS7(p *codec.PKCS7) string {
+	if !p.SignedData {
+		return fmt.Sprintf("PKCS#7/CMS %s (%s)\n", s.Noun(p.ContentType), s.Info("contents not described"))
+	}
+
+	var b IndentingBuilder
+
+	b.Printf("PKCS#7/CMS %s", s.Noun(p.ContentType))
+	if p.Signers == 0 && p.Detached {
+		b.Printf(" (%s)", s.Info("certificates and CRLs only"))
+	}
+	b.NewLine()
+	b.Indent()
+
+	other := func(n int, what string) string {
+		if n == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" (and %s %s, not described)", s.Number(n), what)
+	}
+	b.Linef("certificates: %s%s", s.Number(len(p.Certificates)), other(p.OtherCertificates, "non-X.509"))
+	b.Linef("CRLs: %s%s", s.Number(len(p.CRLs)), other(p.OtherCRLs, "other revocation info"))
+	if p.Signers != 0 || !p.Detached {
+		b.Linef("signers: %s (%s)", s.Number(p.Signers), s.Info("signatures not verified"))
+		detached := "encapsulated"
+		if p.Detached {
+			detached = "detached"
+		}
+		b.Linef("content: %s, %s", s.Noun(p.EncapsulatedContentType), detached)
+	}
+
+	b.Dedent()
+
+	return b.String()
+}
