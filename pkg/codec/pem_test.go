@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -188,7 +189,7 @@ func TestParsePKCS7(t *testing.T) {
 		input   []byte
 		wantErr string
 	}{
-		{"BER", fixtureBlock(t, "cms-signed-ber.pem", "CMS"), "BER indefinite-length encoding isn't supported"},
+		{"BER", fixtureBlock(t, "cms-signed-ber.pem", "CMS"), "BER indefinite-length encoding is valid, but this parser only reads DER"},
 		{"malformed", []byte{0}, "malformed ContentInfo"},
 		{"trailing data", append(append([]byte{}, signed...), 0), "trailing data"},
 		{"truncated", signed[:len(signed)-10], "malformed ContentInfo"},
@@ -198,5 +199,72 @@ func TestParsePKCS7(t *testing.T) {
 		if p, err := ParsePKCS7(test.input); err == nil || !strings.Contains(err.Error(), test.wantErr) {
 			t.Errorf("%s: want error containing %q, got %+v, %v", test.desc, test.wantErr, p, err)
 		}
+	}
+}
+
+func TestUnsupportedCertificates(t *testing.T) {
+	// Parse failures say when they're because Go doesn't support the key
+	parseTests := []struct {
+		file, typ string
+		wantErr   string // "" means it parses
+	}{
+		{"secp256k1-cert.pem", "CERTIFICATE", "certificates with ECDSA:secp256k1 keys: curve " + NotSupportedByGo + " (x509: unsupported elliptic curve)"},
+		{"ec-explicit-cert.pem", "CERTIFICATE", "certificates with ECDSA:<explicit curve> keys: curve " + NotSupportedByGo},
+		{"secp256k1-csr.pem", "CERTIFICATE REQUEST", "CSRs with ECDSA:secp256k1 keys: curve " + NotSupportedByGo},
+		{"ed448-csr.pem", "CERTIFICATE REQUEST", ""}, // crypto/x509 parses these, leaving the key nil
+		{"ed448-cert.pem", "CERTIFICATE", ""},
+	}
+	for _, test := range parseTests {
+		var err error
+		if test.typ == "CERTIFICATE" {
+			_, err = ParseCertificateDER(fixtureBlock(t, test.file, test.typ))
+		} else {
+			_, err = ParseCertificateRequestDER(fixtureBlock(t, test.file, test.typ))
+		}
+		if (err == nil) != (test.wantErr == "") || (err != nil && !strings.Contains(err.Error(), test.wantErr)) {
+			t.Errorf("%s: want error %q, got %v", test.file, test.wantErr, err)
+		}
+	}
+	// Truncated or malformed DER keeps crypto/x509's error
+	if _, err := ParseCertificateDER([]byte{0x30, 0x00}); err == nil || strings.Contains(err.Error(), NotSupportedByGo) {
+		t.Errorf("malformed: want crypto/x509's error, got %v", err)
+	}
+
+	// Keys and signature algorithms that crypto/x509 parses as unknown
+	tests := []struct {
+		file           string
+		wantKey        string // Key algorithm if unsupported, else ""
+		wantSig        string
+		wantSupportSig bool
+	}{
+		{"ed448-cert.pem", "Ed448", "Ed448", false},
+		{"ed448-signed-leaf-cert.pem", "", "Ed448", false},
+		{"slhdsa-cert.pem", "SLH-DSA:SHA2-128f", "SLH-DSA-SHA2-128f", false},
+		{"mlkem-cert.pem", "ML-KEM:768", "ML-DSA-44", true},
+		{"rsapss-cert.pem", "RSA-PSS:2048", "SHA256-RSAPSS", true},
+		{"dsa-cert.pem", "", "DSA-SHA256", true},
+	}
+	for _, test := range tests {
+		cert := must(ParseCertificateDER(fixtureBlock(t, test.file, "CERTIFICATE")))
+		key, err := CertificatePublicKey(cert)
+		unsupported, isUnsupported := errors.AsType[*UnsupportedKeyAlgorithmError](err)
+		switch {
+		case test.wantKey == "" && (err != nil || key == nil):
+			t.Errorf("%s: want a key, got %v", test.file, err)
+		case test.wantKey != "" && (!isUnsupported || unsupported.Algorithm != test.wantKey):
+			t.Errorf("%s: want unsupported %s, got %v, %v", test.file, test.wantKey, key, err)
+		}
+		if sig, supported := SignatureAlgorithmName(cert.SignatureAlgorithm, cert.Raw); sig != test.wantSig || supported != test.wantSupportSig {
+			t.Errorf("%s: want signature %s (%t), got %s (%t)", test.file, test.wantSig, test.wantSupportSig, sig, supported)
+		}
+	}
+	dsaCert := must(ParseCertificateDER(fixtureBlock(t, "dsa-cert.pem", "CERTIFICATE")))
+	if _, ok := must(CertificatePublicKey(dsaCert)).(*DSAPublicKey); !ok {
+		t.Errorf("dsa-cert.pem: want a *DSAPublicKey")
+	}
+
+	crl := must(x509.ParseRevocationList(fixtureBlock(t, "ed448-crl.pem", "X509 CRL")))
+	if sig, supported := SignatureAlgorithmName(crl.SignatureAlgorithm, crl.Raw); sig != "Ed448" || supported {
+		t.Errorf("ed448-crl.pem: want signature Ed448 (unsupported), got %s (%t)", sig, supported)
 	}
 }

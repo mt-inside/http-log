@@ -10,6 +10,7 @@ import (
 
 	"github.com/logrusorgru/aurora/v4"
 
+	"github.com/mt-inside/http-log/pkg/codec"
 	"github.com/mt-inside/http-log/pkg/output"
 )
 
@@ -26,7 +27,7 @@ func fixture(t *testing.T, name string) []byte {
 }
 
 // unparseable are fixtures that are meant to fail
-var unparseable = []string{"mldsa44-expanded.pem", "cms-signed-ber.pem"}
+var unparseable = []string{"cms-signed-ber.pem", "secp256k1-cert.pem", "secp256k1-csr.pem", "ec-explicit-cert.pem"}
 
 func TestDescribe(t *testing.T) {
 	tests := []struct {
@@ -54,8 +55,17 @@ func TestDescribe(t *testing.T) {
 		{"dsa-private-key.pem", []string{"private key DSA:1024"}},
 		{"dsa-private-key-pkcs8.pem", []string{"private key DSA:1024"}},
 		{"mldsa44-both.pem", []string{"private key ML-DSA:44"}},
-		{"ed448-public-key.pem", []string{"public key Ed448 (algorithm not supported by Go)", "spki sha256: "}},
-		{"mlkem768-private-key.pem", []string{"private key ML-KEM:768 (algorithm not supported by Go)", "spki sha256: <n/a>"}},
+		{"ed448-public-key.pem", []string{"public key Ed448 (algorithm %[1]s)", "spki sha256: "}},
+		{"mlkem768-private-key.pem", []string{"private key ML-KEM:768 (algorithm %[1]s)", "spki sha256: <n/a>"}},
+		{"mldsa44-expanded.pem", []string{"private key ML-DSA:44 (private keys without their seed are %[1]s)"}},
+		{"secp256k1-public-key.pem", []string{"public key ECDSA:secp256k1 (curve %[1]s)"}},
+		{"ed448-cert.pem", []string{"CN=ed448 Ed448 (algorithm %[1]s) sig Ed448 (algorithm %[1]s)"}},
+		{"ed448-signed-leaf-cert.pem", []string{"CN=leaf.example ECDSA:P-256 sig Ed448 (algorithm %[1]s)"}},
+		{"ed448-crl.pem+ed448-cert.pem", []string{"CRL [", "sig Ed448 (algorithm %[1]s)", "signature: can't be checked with CN=ed448's key: algorithm %[1]s"}},
+		{"mlkem-cert.pem", []string{"CN=mlkem ML-KEM:768 (algorithm %[1]s) sig ML-DSA-44"}},
+		{"slhdsa-cert.pem", []string{"SLH-DSA:SHA2-128f (algorithm %[1]s) sig SLH-DSA-SHA2-128f (algorithm %[1]s)"}},
+		{"rsapss-cert.pem", []string{"RSA-PSS:2048 (algorithm %[1]s) sig SHA256-RSAPSS"}},
+		{"dsa-cert.pem", []string{"CN=dsa DSA:1024 sig DSA-SHA256"}},
 		{"ec-params-and-key.pem", []string{"EC parameters P-256", "private key ECDSA:P-256"}},
 		{"ec-params-secp256k1.pem", []string{"EC parameters secp256k1"}},
 		{"ec-params-explicit.pem", []string{"EC parameters P-256 (explicit)"}},
@@ -75,6 +85,7 @@ func TestDescribe(t *testing.T) {
 		}
 		rest := got
 		for _, want := range test.want {
+			want = strings.ReplaceAll(want, "%[1]s", codec.NotSupportedByGo)
 			i := strings.Index(rest, want)
 			if i < 0 {
 				t.Errorf("%s: want %q (in order) in:\n%s", test.file, want, got)
@@ -111,11 +122,14 @@ func TestDescribeErrors(t *testing.T) {
 		{"no PEM", []byte("not pem"), []string{"input contains no PEM-encoded data"}, []string{"Error input contains no PEM-encoded data"}},
 		{
 			"bad blocks don't stop the rest",
-			append(append(malformed, fixture(t, "mldsa44-expanded.pem")...), fixture(t, "leaf.pem")...),
-			[]string{"block 1 (PUBLIC KEY): ", "block 2 (PRIVATE KEY): x509: semi-expanded ML-DSA private keys"},
-			[]string{"Error block 1 (PUBLIC KEY)", "Error block 2 (PRIVATE KEY)", "CN=leaf.example"},
+			append(append(malformed, fixture(t, "secp256k1-cert.pem")...), fixture(t, "leaf.pem")...),
+			[]string{"block 1 (PUBLIC KEY): ", "block 2 (CERTIFICATE): "},
+			[]string{"Error block 1 (PUBLIC KEY)", "Error block 2 (CERTIFICATE)", "CN=leaf.example"},
 		},
-		{"BER", fixture(t, "cms-signed-ber.pem"), []string{"block 1 (CMS): BER indefinite-length encoding isn't supported"}, nil},
+		{"BER", fixture(t, "cms-signed-ber.pem"), []string{"block 1 (CMS): BER indefinite-length encoding is valid, but this parser only reads DER"}, nil},
+		{"certificate, unsupported curve", fixture(t, "secp256k1-cert.pem"), []string{"block 1 (CERTIFICATE): certificates with ECDSA:secp256k1 keys: curve " + codec.NotSupportedByGo + " (x509: unsupported elliptic curve)"}, nil},
+		{"CSR, unsupported curve", fixture(t, "secp256k1-csr.pem"), []string{"block 1 (CERTIFICATE REQUEST): CSRs with ECDSA:secp256k1 keys: curve " + codec.NotSupportedByGo}, nil},
+		{"certificate, explicit curve", fixture(t, "ec-explicit-cert.pem"), []string{"block 1 (CERTIFICATE): certificates with ECDSA:<explicit curve> keys: curve " + codec.NotSupportedByGo + " (x509: invalid ECDSA parameters)"}, nil},
 		{"malformed certificate", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte{0}}), []string{"block 1 (CERTIFICATE): x509: malformed certificate"}, nil},
 	}
 	for _, test := range tests {

@@ -85,31 +85,51 @@ func ParsePublicKeyBlock(block *pem.Block) (crypto.PublicKey, error) {
 		}
 		return cert.PublicKey, nil
 	default:
-		var info spki
-		wellFormed := unmarshalAll(block.Bytes, &info) == nil
-		if wellFormed && info.Algorithm.Algorithm.Equal(oidDSA) {
-			return parseDSAPublicKey(info.Algorithm, info.PublicKey)
-		}
-		key, err := x509.ParsePKIXPublicKey(block.Bytes)
-		if err != nil && wellFormed {
-			if name, supported := keyAlgorithm(info.Algorithm, info.PublicKey.RightAlign(), nil); !supported {
-				return nil, &UnsupportedKeyAlgorithmError{Algorithm: name, SPKIFingerprint: sha256Base64(block.Bytes)}
-			}
-		}
-		return key, err
+		return ParsePKIXPublicKey(block.Bytes)
 	}
 }
 
-// UnsupportedKeyAlgorithmError is returned by ParsePublicKeyBlock and ParsePrivateKeyBlock for well-formed PKIX and PKCS#8 keys whose algorithm (or elliptic curve) Go doesn't support, with what can be learned without parsing the key itself.
+// ParsePKIXPublicKey is x509.ParsePKIXPublicKey, plus DSA keys (as *DSAPublicKey), and UnsupportedKeyAlgorithmError for well-formed keys whose algorithm Go doesn't support.
+func ParsePKIXPublicKey(der []byte) (crypto.PublicKey, error) {
+	var info spki
+	wellFormed := unmarshalAll(der, &info) == nil
+	if wellFormed && info.Algorithm.Algorithm.Equal(oidDSA) {
+		return parseDSAPublicKey(info.Algorithm, info.PublicKey)
+	}
+	key, err := x509.ParsePKIXPublicKey(der)
+	if err != nil && wellFormed {
+		if name, unsupported := keyAlgorithm(info.Algorithm, info.PublicKey.RightAlign(), nil); unsupported != "" {
+			return nil, &UnsupportedKeyAlgorithmError{Algorithm: name, Unsupported: unsupported, SPKIFingerprint: sha256Base64(der)}
+		}
+	}
+	return key, err
+}
+
+// CertificatePublicKey is cert's public key. For DSA keys, it's a *DSAPublicKey (crypto/x509 makes a deprecated *dsa.PublicKey).
+// For keys whose algorithm Go doesn't support, which crypto/x509 leaves nil, it's an UnsupportedKeyAlgorithmError.
+func CertificatePublicKey(cert *x509.Certificate) (crypto.PublicKey, error) {
+	if cert.PublicKey != nil && cert.PublicKeyAlgorithm != x509.DSA {
+		return cert.PublicKey, nil
+	}
+	return ParsePKIXPublicKey(cert.RawSubjectPublicKeyInfo)
+}
+
+// NotSupportedByGo ends messages about things that are valid, but that Go's crypto libraries can't parse or use, so as not to imply they're malformed.
+const NotSupportedByGo = "not supported by Go's crypto libraries"
+
+// UnsupportedKeyAlgorithmError is returned by ParsePublicKeyBlock and ParsePrivateKeyBlock for well-formed PKIX and PKCS#8 keys that Go doesn't support:
+// their algorithm, their elliptic curve, or (for ML-DSA private keys without the seed) their format. It has what can be learned without parsing the key itself.
 type UnsupportedKeyAlgorithmError struct {
 	// Algorithm is named like output.PublicKeyInfo, eg "Ed448", "ECDSA:secp256k1", "ML-KEM:768", else it's the OID
 	Algorithm string
+	// Unsupported says what Go doesn't support, eg "algorithm not supported by Go's crypto libraries"
+	Unsupported string
 	// SPKIFingerprint is as SPKIFingerprint's, if the public key is known: always for public keys; for private keys, if the PKCS#8 includes it. Else empty
 	SPKIFingerprint string
 }
 
 func (e *UnsupportedKeyAlgorithmError) Error() string {
-	return "unsupported key algorithm " + e.Algorithm
+	return e.Algorithm + " key: " + e.Unsupported
 }
 
 // Key algorithms, named like output.PublicKeyInfo. Those Go supports are in supportedKeyAlgorithms.
@@ -172,14 +192,17 @@ func curveName(params []byte) string {
 	return oidName(oid, curves)
 }
 
-// keyAlgorithm names a key's algorithm, and reports whether Go supports it.
+// keyAlgorithm names a key's algorithm, and if Go doesn't support it, says what's unsupported (the algorithm or the curve), else returns "".
 // pubKey and privKey are the encoded keys, if known, for algorithms whose size is in the key itself (RSA-PSS).
-func keyAlgorithm(algo pkix.AlgorithmIdentifier, pubKey, privKey []byte) (name string, supported bool) {
+func keyAlgorithm(algo pkix.AlgorithmIdentifier, pubKey, privKey []byte) (name, unsupported string) {
 	name = oidName(algo.Algorithm, keyAlgorithms)
 	switch name {
 	case "ECDSA":
 		curve := curveName(algo.Parameters.FullBytes)
-		return name + ":" + curve, slices.Contains(supportedCurves, curve)
+		if !slices.Contains(supportedCurves, curve) {
+			unsupported = "curve " + NotSupportedByGo
+		}
+		return name + ":" + curve, unsupported
 	case "RSA-PSS":
 		if k, err := x509.ParsePKCS1PublicKey(pubKey); err == nil {
 			name = fmt.Sprintf("%s:%d", name, k.Size()*8)
@@ -187,7 +210,10 @@ func keyAlgorithm(algo pkix.AlgorithmIdentifier, pubKey, privKey []byte) (name s
 			name = fmt.Sprintf("%s:%d", name, k.Size()*8)
 		}
 	}
-	return name, slices.Contains(supportedKeyAlgorithms, name)
+	if !slices.Contains(supportedKeyAlgorithms, name) {
+		unsupported = "algorithm " + NotSupportedByGo
+	}
+	return name, unsupported
 }
 
 func sha256Base64(der []byte) string {
@@ -403,18 +429,24 @@ func parsePKCS8(der []byte) (any, error) {
 	if seedOnly, ok := mldsaSeedOnly(der); ok {
 		return x509.ParsePKCS8PrivateKey(seedOnly)
 	}
-	if wellFormed {
-		if name, supported := keyAlgorithm(info.Algorithm, nil, info.PrivateKey); !supported {
-			unsupported := &UnsupportedKeyAlgorithmError{Algorithm: name}
-			if info.PublicKey.BitLength != 0 {
-				if spkiDER, err := asn1.Marshal(spki{info.Algorithm, info.PublicKey}); err == nil {
-					unsupported.SPKIFingerprint = sha256Base64(spkiDER)
-				}
-			}
-			return nil, unsupported
+	if !wellFormed {
+		return nil, err
+	}
+	name, unsupported := keyAlgorithm(info.Algorithm, nil, info.PrivateKey)
+	// The expanded key alone is a valid encoding (RFC 9881 6), but crypto/mldsa makes keys only from the seed
+	if slices.ContainsFunc(oidsMLDSA, info.Algorithm.Algorithm.Equal) && len(info.PrivateKey) != 0 && info.PrivateKey[0] == 0x04 {
+		unsupported = "private keys without their seed are " + NotSupportedByGo
+	}
+	if unsupported == "" {
+		return nil, err
+	}
+	unsupportedErr := &UnsupportedKeyAlgorithmError{Algorithm: name, Unsupported: unsupported}
+	if info.PublicKey.BitLength != 0 {
+		if spkiDER, err := asn1.Marshal(spki{info.Algorithm, info.PublicKey}); err == nil {
+			unsupportedErr.SPKIFingerprint = sha256Base64(spkiDER)
 		}
 	}
-	return nil, err
+	return nil, unsupportedErr
 }
 
 // mldsaSeedOnly re-encodes an ML-DSA PKCS#8 key that holds both the seed and the expanded key (RFC 9881 6) as seed-only, which Go accepts.

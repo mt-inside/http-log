@@ -15,7 +15,8 @@
 #   openssh-key.pem: the same private key in OpenSSH format
 #   openssh-key-encrypted.pem: the same, protected with passphrase "password" (OpenSSH's own scheme: bcrypt-pbkdf KDF, aes256-ctr by default)
 # out/misc: one of every other kind of object local-cert renders, made by pkg/codec/testdata/gen.sh, which makes its test fixtures (see it for the list):
-#   CRL, PKCS#7, CMS, OpenSSL trusted cert, old PEM labels, EC/DH/DSA parameters, and keys in every format and algorithm, incl ones Go doesn't support
+#   CRL, PKCS#7, CMS, OpenSSL trusted cert, old PEM labels, EC/DH/DSA parameters, keys in every format and algorithm,
+#   and certs, CSRs, and a CRL with algorithms Go's crypto libraries don't support
 #
 # ML-DSA needs OpenSSL 3.5+; with older versions those directories, and out/misc, are skipped.
 

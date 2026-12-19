@@ -94,3 +94,22 @@ $OPENSSL genpkey -algorithm rsa-pss -pkeyopt rsa_keygen_bits:2048 -out "$tmp/rsa
 $OPENSSL pkey -in "$tmp/rsapss.key" -pubout -out rsapss-public-key.pem
 $OPENSSL genpkey -algorithm ec -pkeyopt ec_paramgen_curve:secp256k1 -out "$tmp/k1.key"
 $OPENSSL pkey -in "$tmp/k1.key" -pubout -out secp256k1-public-key.pem
+
+# Certificates, CSRs, and a CRL with algorithms Go doesn't support, in the key, the signature, or both
+cert() { # $1: name, $2...: openssl req -x509 args to make the key
+	local name=$1
+	shift
+	$OPENSSL req -x509 "$@" -nodes -keyout "$tmp/$name.key" -out "$name-cert.pem" -subj "/CN=$name" -days $days 2>/dev/null
+}
+cert ed448 -newkey ed448 # Key and signature
+$OPENSSL req -new -key "$tmp/ed448.key" -subj "/CN=ed448" -out ed448-csr.pem
+$OPENSSL x509 -req -in "$tmp/leaf.csr" -CA ed448-cert.pem -CAkey "$tmp/ed448.key" -out ed448-signed-leaf-cert.pem -days $days -set_serial 0x3001 2>/dev/null # Signature only
+$OPENSSL ca -config "$tmp/ca.cnf" -gencrl -cert ed448-cert.pem -keyfile "$tmp/ed448.key" -out ed448-crl.pem 2>/dev/null
+cert secp256k1 -newkey ec -pkeyopt ec_paramgen_curve:secp256k1 # Go can't parse these at all
+$OPENSSL req -new -key "$tmp/secp256k1.key" -subj "/CN=secp256k1" -out secp256k1-csr.pem
+cert ec-explicit -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:explicit # Likewise
+cert slhdsa -newkey SLH-DSA-SHA2-128f
+cert rsapss -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048
+cert mldsa-ca -newkey ML-DSA-44
+$OPENSSL x509 -new -force_pubkey mlkem768-public-key.pem -subj "/CN=mlkem" -CA mldsa-ca-cert.pem -CAkey "$tmp/mldsa-ca.key" -days $days -out mlkem-cert.pem # KEM keys can't self-sign
+cert dsa -key "$tmp/dsa.key"

@@ -222,24 +222,27 @@ func TestParsePublicKeyErrors(t *testing.T) {
 }
 
 func TestUnsupportedKeyAlgorithms(t *testing.T) {
+	const algorithm, curve = "algorithm " + NotSupportedByGo, "curve " + NotSupportedByGo
 	tests := []struct {
 		file            string
 		wantAlgorithm   string
+		wantUnsupported string
 		wantFingerprint bool
 	}{
-		{"ed448-public-key.pem", "Ed448", true},
-		{"ed448-private-key.pem", "Ed448", false},
-		{"x448-public-key.pem", "ECDH:X448", true},
-		{"mlkem768-public-key.pem", "ML-KEM:768", true},
-		{"mlkem768-private-key.pem", "ML-KEM:768", false},
-		{"rsapss-public-key.pem", "RSA-PSS:2048", true},
-		{"secp256k1-public-key.pem", "ECDSA:secp256k1", true},
+		{"ed448-public-key.pem", "Ed448", algorithm, true},
+		{"ed448-private-key.pem", "Ed448", algorithm, false},
+		{"x448-public-key.pem", "ECDH:X448", algorithm, true},
+		{"mlkem768-public-key.pem", "ML-KEM:768", algorithm, true},
+		{"mlkem768-private-key.pem", "ML-KEM:768", algorithm, false},
+		{"rsapss-public-key.pem", "RSA-PSS:2048", algorithm, true},
+		{"secp256k1-public-key.pem", "ECDSA:secp256k1", curve, true},
+		{"mldsa44-expanded.pem", "ML-DSA:44", "private keys without their seed are " + NotSupportedByGo, false},
 	}
 	for _, test := range tests {
 		input := fixture(t, test.file)
 		block, _ := pem.Decode(input)
 		var err error
-		if strings.Contains(test.file, "private") {
+		if block.Type == "PRIVATE KEY" {
 			_, err = ParsePrivateKey(input)
 		} else {
 			_, err = ParsePublicKey(input)
@@ -249,8 +252,8 @@ func TestUnsupportedKeyAlgorithms(t *testing.T) {
 			t.Errorf("%s: want UnsupportedKeyAlgorithmError, got %v", test.file, err)
 			continue
 		}
-		if got.Algorithm != test.wantAlgorithm {
-			t.Errorf("%s: want algorithm %q, got %q", test.file, test.wantAlgorithm, got.Algorithm)
+		if got.Algorithm != test.wantAlgorithm || got.Unsupported != test.wantUnsupported {
+			t.Errorf("%s: want %q, %q; got %q, %q", test.file, test.wantAlgorithm, test.wantUnsupported, got.Algorithm, got.Unsupported)
 		}
 		var wantFingerprint string
 		if test.wantFingerprint {
@@ -417,7 +420,6 @@ func TestParsePrivateKeyErrors(t *testing.T) {
 		{"malformed PKCS#8", block("PRIVATE KEY", nil), nil},
 		{"malformed OpenSSH", block("OPENSSH PRIVATE KEY", nil), nil},
 		{"malformed OpenSSL DSA", block("DSA PRIVATE KEY", nil), nil},
-		{"ML-DSA, expanded key only", fixture(t, "mldsa44-expanded.pem"), nil}, // Can't be turned into a seed
 		{"malformed encrypted PKCS#8", block("ENCRYPTED PRIVATE KEY", nil), nil},
 		{"legacy-encrypted PKCS#1", legacy("RSA PRIVATE KEY"), &encrypted{nil, "RSA", legacyEnc}},
 		{"legacy-encrypted SEC1", legacy("EC PRIVATE KEY"), &encrypted{nil, "ECDSA", legacyEnc}},

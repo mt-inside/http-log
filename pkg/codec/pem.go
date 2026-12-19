@@ -141,7 +141,7 @@ func ParseTrustedCertificate(der []byte) (*x509.Certificate, *TrustSettings, err
 	if err != nil {
 		return nil, nil, err
 	}
-	cert, err := x509.ParseCertificate(raw.FullBytes)
+	cert, err := ParseCertificateDER(raw.FullBytes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -222,8 +222,8 @@ var cmsContentTypes = map[string]string{
 
 var oidSignedData = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
 
-// ErrBER is returned for BER's indefinite-length encoding, which isn't supported (cryptobyte reads only DER)
-var ErrBER = errors.New("BER indefinite-length encoding isn't supported; convert it to DER, eg with openssl cms -cmsout -inform PEM -outform PEM")
+// ErrBER is returned for BER's indefinite-length encoding. It's valid, but this parser (cryptobyte) reads only DER.
+var ErrBER = errors.New("BER indefinite-length encoding is valid, but this parser only reads DER; convert it, eg with openssl cms -cmsout -inform PEM -outform PEM")
 
 // readASN1 reads an element of type tag from s into out, naming it what in any error
 func readASN1(s, out *cryptobyte.String, tag cbasn1.Tag, what string) error {
@@ -302,7 +302,7 @@ func ParsePKCS7(der []byte) (*PKCS7, error) {
 			p.OtherCertificates++
 			continue
 		}
-		c, err := x509.ParseCertificate(cert)
+		c, err := ParseCertificateDER(cert)
 		if err != nil {
 			return nil, fmt.Errorf("certificate %d: %w", i, err)
 		}

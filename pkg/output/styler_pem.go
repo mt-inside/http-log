@@ -5,6 +5,7 @@ package output
 import (
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -99,13 +100,15 @@ func (s TtyStyler) RevocationList(crl *x509.RevocationList, issuer *x509.Certifi
 		number = s.Number(crl.Number)
 	}
 	b.Printf("CRL [%s -> %s] %s number %s sig %s",
-		s.TimeOkExpired(crl.ThisUpdate, true), next, s.Addr(crl.Issuer.String()), number, s.Noun(crl.SignatureAlgorithm.String()))
+		s.TimeOkExpired(crl.ThisUpdate, true), next, s.Addr(crl.Issuer.String()), number, s.SignatureAlgorithm(crl.SignatureAlgorithm, crl.Raw))
 	b.NewLine()
 	b.Indent()
 
 	switch {
 	case issuer == nil:
 		b.Linef("signature: %s", s.Info("issuer's certificate not in input, so not checked"))
+	case errors.Is(sigErr, x509.ErrUnsupportedAlgorithm): // The CRL's signature algorithm, or the issuer's key
+		b.Linef("signature: %s", s.Warn("can't be checked with "+issuer.Subject.String()+"'s key: algorithm "+codec.NotSupportedByGo))
 	case sigErr != nil:
 		b.Linef("signature: %s", s.Fail("doesn't verify with "+issuer.Subject.String()+"'s key: "+sigErr.Error()))
 	default:

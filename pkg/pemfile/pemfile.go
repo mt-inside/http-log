@@ -74,7 +74,7 @@ func (d *describer) block(block *pem.Block) error {
 
 	switch block.Type {
 	case "CERTIFICATE", "X509 CERTIFICATE":
-		cert, err := x509.ParseCertificate(block.Bytes)
+		cert, err := codec.ParseCertificateDER(block.Bytes)
 		if err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func (d *describer) block(block *pem.Block) error {
 		d.emit(s.TrustSettings(cert, trust))
 
 	case "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST":
-		csr, err := x509.ParseCertificateRequest(block.Bytes)
+		csr, err := codec.ParseCertificateRequestDER(block.Bytes)
 		if err != nil {
 			return err
 		}

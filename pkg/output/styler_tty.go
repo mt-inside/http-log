@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -400,7 +401,7 @@ func (s TtyStyler) EncryptedPrivateKey(e *codec.EncryptedPrivateKeyError) string
 func (s TtyStyler) UnsupportedKey(kind string, e *codec.UnsupportedKeyAlgorithmError) string {
 	var b IndentingBuilder
 
-	b.Printf("%s %s (%s)", kind, s.Noun(e.Algorithm), s.Warn("algorithm not supported by Go"))
+	b.Printf("%s %s (%s)", kind, s.Noun(e.Algorithm), s.Warn(e.Unsupported))
 	b.NewLine()
 	b.Indent()
 
@@ -454,11 +455,32 @@ func (s TtyStyler) CertSummary(cert *x509.Certificate) string {
 		s.TimeOkExpired(cert.NotBefore, true),
 		s.TimeOkExpired(cert.NotAfter, false),
 		s.Addr(cert.Subject.String()),
-		s.PublicKeySummary(cert.PublicKey),
-		s.Noun(cert.SignatureAlgorithm.String()),
+		s.certPublicKeySummary(cert),
+		s.SignatureAlgorithm(cert.SignatureAlgorithm, cert.Raw),
 		// No need to print Issuer, cause that's the Subject of the next cert in the chain
 		caInfo,
 	)
+}
+
+// certPublicKeySummary is PublicKeySummary of cert's key, or if Go doesn't support it, its algorithm and that
+func (s TtyStyler) certPublicKeySummary(cert *x509.Certificate) string {
+	key, err := codec.CertificatePublicKey(cert)
+	if unsupported, ok := errors.AsType[*codec.UnsupportedKeyAlgorithmError](err); ok {
+		return fmt.Sprintf("%s (%s)", s.Noun(unsupported.Algorithm), s.Warn(unsupported.Unsupported))
+	}
+	if err != nil {
+		return s.Fail("<invalid public key: " + err.Error() + ">")
+	}
+	return s.PublicKeySummary(key)
+}
+
+// SignatureAlgorithm names a certificate's or CRL's signature algorithm, given it parsed and raw, saying if Go doesn't support it
+func (s TtyStyler) SignatureAlgorithm(algo x509.SignatureAlgorithm, raw []byte) string {
+	name, supported := codec.SignatureAlgorithmName(algo, raw)
+	if supported {
+		return s.Noun(name)
+	}
+	return fmt.Sprintf("%s (%s)", s.Noun(name), s.Warn("algorithm "+codec.NotSupportedByGo))
 }
 
 func (s TtyStyler) Issuer(cert *x509.Certificate) string {
