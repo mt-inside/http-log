@@ -247,9 +247,9 @@ func TestUnsupportedKeyAlgorithms(t *testing.T) {
 		} else {
 			_, err = ParsePublicKey(input)
 		}
-		got, ok := errors.AsType[*UnsupportedKeyAlgorithmError](err)
+		got, ok := errors.AsType[*UnsupportedKeyError](err)
 		if !ok {
-			t.Errorf("%s: want UnsupportedKeyAlgorithmError, got %v", test.file, err)
+			t.Errorf("%s: want UnsupportedKeyError, got %v", test.file, err)
 			continue
 		}
 		if got.Algorithm != test.wantAlgorithm || got.Unsupported != test.wantUnsupported {

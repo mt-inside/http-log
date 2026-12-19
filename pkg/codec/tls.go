@@ -89,7 +89,7 @@ func ParsePublicKeyBlock(block *pem.Block) (crypto.PublicKey, error) {
 	}
 }
 
-// ParsePKIXPublicKey is x509.ParsePKIXPublicKey, plus DSA keys (as *DSAPublicKey), and UnsupportedKeyAlgorithmError for well-formed keys whose algorithm Go doesn't support.
+// ParsePKIXPublicKey is x509.ParsePKIXPublicKey, plus DSA keys (as *DSAPublicKey), and UnsupportedKeyError for well-formed keys whose algorithm or curve Go doesn't support.
 func ParsePKIXPublicKey(der []byte) (crypto.PublicKey, error) {
 	var info spki
 	wellFormed := unmarshalAll(der, &info) == nil
@@ -99,14 +99,14 @@ func ParsePKIXPublicKey(der []byte) (crypto.PublicKey, error) {
 	key, err := x509.ParsePKIXPublicKey(der)
 	if err != nil && wellFormed {
 		if name, unsupported := keyAlgorithm(info.Algorithm, info.PublicKey.RightAlign(), nil); unsupported != "" {
-			return nil, &UnsupportedKeyAlgorithmError{Algorithm: name, Unsupported: unsupported, SPKIFingerprint: sha256Base64(der)}
+			return nil, &UnsupportedKeyError{Algorithm: name, Unsupported: unsupported, SPKIFingerprint: sha256Base64(der)}
 		}
 	}
 	return key, err
 }
 
 // CertificatePublicKey is cert's public key. For DSA keys, it's a *DSAPublicKey (crypto/x509 makes a deprecated *dsa.PublicKey).
-// For keys whose algorithm Go doesn't support, which crypto/x509 leaves nil, it's an UnsupportedKeyAlgorithmError.
+// For keys whose algorithm Go doesn't support, which crypto/x509 leaves nil, it's an UnsupportedKeyError.
 func CertificatePublicKey(cert *x509.Certificate) (crypto.PublicKey, error) {
 	if cert.PublicKey != nil && cert.PublicKeyAlgorithm != x509.DSA {
 		return cert.PublicKey, nil
@@ -117,9 +117,9 @@ func CertificatePublicKey(cert *x509.Certificate) (crypto.PublicKey, error) {
 // NotSupportedByGo ends messages about things that are valid, but that Go's crypto libraries can't parse or use, so as not to imply they're malformed.
 const NotSupportedByGo = "not supported by Go's crypto libraries"
 
-// UnsupportedKeyAlgorithmError is returned by ParsePublicKeyBlock and ParsePrivateKeyBlock for well-formed PKIX and PKCS#8 keys that Go doesn't support:
+// UnsupportedKeyError is returned by ParsePublicKeyBlock and ParsePrivateKeyBlock for well-formed PKIX and PKCS#8 keys that Go doesn't support:
 // their algorithm, their elliptic curve, or (for ML-DSA private keys without the seed) their format. It has what can be learned without parsing the key itself.
-type UnsupportedKeyAlgorithmError struct {
+type UnsupportedKeyError struct {
 	// Algorithm is named like output.PublicKeyInfo, eg "Ed448", "ECDSA:secp256k1", "ML-KEM:768", else it's the OID
 	Algorithm string
 	// Unsupported says what Go doesn't support, eg "algorithm not supported by Go's crypto libraries"
@@ -128,7 +128,7 @@ type UnsupportedKeyAlgorithmError struct {
 	SPKIFingerprint string
 }
 
-func (e *UnsupportedKeyAlgorithmError) Error() string {
+func (e *UnsupportedKeyError) Error() string {
 	return e.Algorithm + " key: " + e.Unsupported
 }
 
@@ -440,7 +440,7 @@ func parsePKCS8(der []byte) (any, error) {
 	if unsupported == "" {
 		return nil, err
 	}
-	unsupportedErr := &UnsupportedKeyAlgorithmError{Algorithm: name, Unsupported: unsupported}
+	unsupportedErr := &UnsupportedKeyError{Algorithm: name, Unsupported: unsupported}
 	if info.PublicKey.BitLength != 0 {
 		if spkiDER, err := asn1.Marshal(spki{info.Algorithm, info.PublicKey}); err == nil {
 			unsupportedErr.SPKIFingerprint = sha256Base64(spkiDER)

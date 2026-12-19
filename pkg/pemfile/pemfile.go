@@ -97,7 +97,7 @@ func (d *describer) block(block *pem.Block) error {
 
 	case "PUBLIC KEY", "RSA PUBLIC KEY":
 		key, err := codec.ParsePublicKeyBlock(block)
-		if unsupported, ok := errors.AsType[*codec.UnsupportedKeyAlgorithmError](err); ok {
+		if unsupported, ok := errors.AsType[*codec.UnsupportedKeyError](err); ok {
 			d.emit(s.UnsupportedKey("public key", unsupported))
 			return nil
 		}
@@ -112,7 +112,7 @@ func (d *describer) block(block *pem.Block) error {
 			d.emit(s.EncryptedPrivateKey(encrypted))
 			return nil
 		}
-		if unsupported, ok := errors.AsType[*codec.UnsupportedKeyAlgorithmError](err); ok {
+		if unsupported, ok := errors.AsType[*codec.UnsupportedKeyError](err); ok {
 			d.emit(s.UnsupportedKey("private key", unsupported))
 			return nil
 		}

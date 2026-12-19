@@ -247,7 +247,7 @@ func TestUnsupportedCertificates(t *testing.T) {
 	for _, test := range tests {
 		cert := must(ParseCertificateDER(fixtureBlock(t, test.file, "CERTIFICATE")))
 		key, err := CertificatePublicKey(cert)
-		unsupported, isUnsupported := errors.AsType[*UnsupportedKeyAlgorithmError](err)
+		unsupported, isUnsupported := errors.AsType[*UnsupportedKeyError](err)
 		switch {
 		case test.wantKey == "" && (err != nil || key == nil):
 			t.Errorf("%s: want a key, got %v", test.file, err)

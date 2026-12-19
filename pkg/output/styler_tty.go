@@ -397,8 +397,8 @@ func (s TtyStyler) EncryptedPrivateKey(e *codec.EncryptedPrivateKeyError) string
 	return b.String()
 }
 
-// UnsupportedKey renders what's known about a key whose algorithm Go doesn't support. kind is eg "public key".
-func (s TtyStyler) UnsupportedKey(kind string, e *codec.UnsupportedKeyAlgorithmError) string {
+// UnsupportedKey renders what's known about a key Go doesn't support (its algorithm, curve, or format). kind is eg "public key".
+func (s TtyStyler) UnsupportedKey(kind string, e *codec.UnsupportedKeyError) string {
 	var b IndentingBuilder
 
 	b.Printf("%s %s (%s)", kind, s.Noun(e.Algorithm), s.Warn(e.Unsupported))
@@ -465,7 +465,7 @@ func (s TtyStyler) CertSummary(cert *x509.Certificate) string {
 // certPublicKeySummary is PublicKeySummary of cert's key, or if Go doesn't support it, its algorithm and that
 func (s TtyStyler) certPublicKeySummary(cert *x509.Certificate) string {
 	key, err := codec.CertificatePublicKey(cert)
-	if unsupported, ok := errors.AsType[*codec.UnsupportedKeyAlgorithmError](err); ok {
+	if unsupported, ok := errors.AsType[*codec.UnsupportedKeyError](err); ok {
 		return fmt.Sprintf("%s (%s)", s.Noun(unsupported.Algorithm), s.Warn(unsupported.Unsupported))
 	}
 	if err != nil {
