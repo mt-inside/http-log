@@ -30,13 +30,15 @@ var unparseable = []string{"mldsa44-expanded.pem"}
 
 func TestDescribe(t *testing.T) {
 	tests := []struct {
-		file string
+		file string   // Fixtures to concatenate, separated by +
 		want []string // Substrings of the output, in order
 	}{
 		{"leaf.pem", []string{"0: [", "CN=leaf.example", "SANs: DNS leaf.example"}},
 		{"x509-certificate.pem", []string{"CN=leaf.example"}},
 		{"trusted-certificate.pem", []string{"OpenSSL trust settings for CN=Test CA", "alias: My CA", "trusted for: serverAuth, clientAuth", "rejected for: emailProtection", "0: [", "CN=Test CA"}},
 		{"new-certificate-request.pem", []string{"sub: CN=leaf.example"}},
+		{"crl.pem+ca.pem", []string{"CN=Test CA", "CRL [", "signature: verified with CN=Test CA's key"}},
+		{"crl.pem", []string{"CRL [", "CN=Test CA number 5 sig ECDSA-SHA256", "signature: issuer's certificate not in input", "revoked: 2", "1001 at 2025-01-02 03:04:05Z: key compromise", "2002 at 2025-02-03 04:05:06Z\n"}},
 		{"rsa-public-key-pkcs1.pem", []string{"public key RSA:2048", "spki sha256: "}},
 		{"dsa-public-key.pem", []string{"public key DSA:1024"}},
 		{"dsa-private-key.pem", []string{"private key DSA:1024"}},
@@ -53,7 +55,11 @@ func TestDescribe(t *testing.T) {
 		{"dsa-params.pem", []string{"DSA parameters: prime 1024 bits, subgroup 224 bits"}},
 	}
 	for _, test := range tests {
-		got, errs := Describe(styler, fixture(t, test.file))
+		var input []byte
+		for file := range strings.SplitSeq(test.file, "+") {
+			input = append(input, fixture(t, file)...)
+		}
+		got, errs := Describe(styler, input)
 		if len(errs) != 0 {
 			t.Errorf("%s: %v", test.file, errs)
 		}

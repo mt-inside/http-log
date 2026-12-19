@@ -1,6 +1,8 @@
 package codec
 
 import (
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/pem"
 	"reflect"
 	"strings"
@@ -120,6 +122,35 @@ func TestParseTrustedCertificate(t *testing.T) {
 	for _, test := range errTests {
 		if _, _, err := ParseTrustedCertificate(test.input); err == nil || !strings.Contains(err.Error(), test.wantErr) {
 			t.Errorf("%s: want error containing %q, got %v", test.desc, test.wantErr, err)
+		}
+	}
+}
+
+func TestCRLIssuer(t *testing.T) {
+	crl := must(x509.ParseRevocationList(fixtureBlock(t, "crl.pem", "X509 CRL")))
+	ca := must(x509.ParseCertificate(fixtureBlock(t, "ca.pem", "CERTIFICATE")))
+	leaf := must(x509.ParseCertificate(fixtureBlock(t, "leaf.pem", "CERTIFICATE")))
+	// Same name as the CA, different key
+	key := newKey(t)
+	impostorTmpl := template("", 1)
+	impostorTmpl.RawSubject = ca.RawSubject
+	impostor := must(x509.ParseCertificate(must(x509.CreateCertificate(rand.Reader, impostorTmpl, impostorTmpl, &key.PublicKey, key))))
+
+	tests := []struct {
+		desc    string
+		certs   []*x509.Certificate
+		want    *x509.Certificate
+		wantErr bool
+	}{
+		{"issuer present", []*x509.Certificate{leaf, ca}, ca, false},
+		{"issuer after an impostor", []*x509.Certificate{impostor, ca}, ca, false},
+		{"only an impostor", []*x509.Certificate{leaf, impostor}, impostor, true},
+		{"issuer absent", []*x509.Certificate{leaf}, nil, false},
+	}
+	for _, test := range tests {
+		got, err := CRLIssuer(crl, test.certs)
+		if got != test.want || (err != nil) != test.wantErr {
+			t.Errorf("%s: want %v, error %t; got %v, %v", test.desc, test.want, test.wantErr, got, err)
 		}
 	}
 }

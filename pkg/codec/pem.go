@@ -3,6 +3,7 @@ package codec
 // Parsers for the contents of PEM blocks other than certificates and keys.
 
 import (
+	"bytes"
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/asn1"
@@ -162,4 +163,24 @@ func ParseTrustedCertificate(der []byte) (*x509.Certificate, *TrustSettings, err
 		return
 	}
 	return cert, &TrustSettings{Trusted: names(aux.Trust), Rejected: names(aux.Reject), Alias: aux.Alias, KeyID: aux.KeyID}, nil
+}
+
+// CRLIssuer finds crl's issuer in certs: a cert whose subject is crl's issuer, and whose key verifies crl's signature.
+// If certs has the issuer's name but none verify the signature, it returns the first with the name, and the error. If none have the name, it returns nil, nil.
+func CRLIssuer(crl *x509.RevocationList, certs []*x509.Certificate) (*x509.Certificate, error) {
+	var first *x509.Certificate
+	var firstErr error
+	for _, cert := range certs {
+		if !bytes.Equal(cert.RawSubject, crl.RawIssuer) {
+			continue
+		}
+		err := crl.CheckSignatureFrom(cert)
+		if err == nil {
+			return cert, nil
+		}
+		if first == nil {
+			first, firstErr = cert, err
+		}
+	}
+	return first, firstErr
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/mt-inside/http-log/pkg/codec"
 )
@@ -63,6 +64,69 @@ func (s TtyStyler) TrustSettings(cert *x509.Certificate, t *codec.TrustSettings)
 			b.Linef("key id: %s", s.Bright(hex.EncodeToString(t.KeyID)))
 		}
 	}
+
+	b.Dedent()
+
+	return b.String()
+}
+
+// maxRevokedShown is how many of a CRL's revoked certificates are listed
+const maxRevokedShown = 10
+
+// CRL reason codes (RFC 5280 5.3.1). 0, unspecified, isn't shown: Go can't tell it from absent.
+var crlReasons = map[int]string{
+	1:  "key compromise",
+	2:  "CA compromise",
+	3:  "affiliation changed",
+	4:  "superseded",
+	5:  "cessation of operation",
+	6:  "certificate hold",
+	8:  "remove from CRL",
+	9:  "privilege withdrawn",
+	10: "AA compromise",
+}
+
+// RevocationList renders a CRL. issuer is its issuer's certificate, if known (see codec.CRLIssuer), and sigErr the result of checking the CRL's signature with it.
+func (s TtyStyler) RevocationList(crl *x509.RevocationList, issuer *x509.Certificate, sigErr error) string {
+	var b IndentingBuilder
+
+	next := s.Info("<none>")
+	if !crl.NextUpdate.IsZero() {
+		next = s.TimeOkExpired(crl.NextUpdate, false)
+	}
+	number := s.Info("<none>")
+	if crl.Number != nil {
+		number = s.Number(crl.Number)
+	}
+	b.Printf("CRL [%s -> %s] %s number %s sig %s",
+		s.TimeOkExpired(crl.ThisUpdate, true), next, s.Addr(crl.Issuer.String()), number, s.Noun(crl.SignatureAlgorithm.String()))
+	b.NewLine()
+	b.Indent()
+
+	switch {
+	case issuer == nil:
+		b.Linef("signature: %s", s.Info("issuer's certificate not in input, so not checked"))
+	case sigErr != nil:
+		b.Linef("signature: %s", s.Fail("doesn't verify with "+issuer.Subject.String()+"'s key: "+sigErr.Error()))
+	default:
+		b.Linef("signature: %s with %s's key", s.Ok("verified"), s.Addr(issuer.Subject.String()))
+	}
+
+	b.Linef("revoked: %s", s.Number(len(crl.RevokedCertificateEntries)))
+	b.Indent()
+	for i, e := range crl.RevokedCertificateEntries {
+		if i == maxRevokedShown {
+			b.Line(s.Info(fmt.Sprintf("...and %d more", len(crl.RevokedCertificateEntries)-maxRevokedShown)))
+			break
+		}
+		b.Tabs()
+		b.Printf("%s at %s", s.Bright(strings.ToUpper(e.SerialNumber.Text(16))), s.Noun(e.RevocationTime.UTC().Format(dateTimeFmt)))
+		if reason, ok := crlReasons[e.ReasonCode]; ok {
+			b.Printf(": %s", s.Warn(reason))
+		}
+		b.NewLine()
+	}
+	b.Dedent()
 
 	b.Dedent()
 

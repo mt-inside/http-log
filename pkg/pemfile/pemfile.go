@@ -13,7 +13,7 @@ import (
 )
 
 // Describe renders each PEM block in data, in order, separated by blank lines.
-// Certificates are rendered after the other blocks, grouped into chains.
+// Certificates are rendered after the other blocks, grouped into chains, then CRLs, with their signatures checked if their issuer's certificate is in data.
 //
 // Blocks that can't be parsed are rendered as errors, which are also returned, and the rest are still rendered.
 // Block types that aren't known are rendered as warnings, but aren't errors.
@@ -43,6 +43,10 @@ func Describe(s output.TtyStyler, data []byte) (string, []error) {
 	for _, chain := range codec.GroupChains(d.certs) {
 		d.emit(s.ServingCertChain(chain))
 	}
+	for _, crl := range d.crls {
+		issuer, err := codec.CRLIssuer(crl, d.certs)
+		d.emit(s.RevocationList(crl, issuer, err))
+	}
 
 	return d.out.String(), d.errs
 }
@@ -51,7 +55,8 @@ type describer struct {
 	s     output.TtyStyler
 	out   strings.Builder
 	errs  []error
-	certs []*x509.Certificate // Collected and rendered at the end, so they can be grouped into chains
+	certs []*x509.Certificate    // Collected and rendered at the end, so they can be grouped into chains
+	crls  []*x509.RevocationList // Collected and rendered after the certificates, so their signatures can be checked with any of them
 }
 
 // emit adds a rendered item to the output, separated from the previous one by a blank line
@@ -114,6 +119,13 @@ func (d *describer) block(block *pem.Block) error {
 			return err
 		}
 		d.emit(s.Key("private key", key.Public()))
+
+	case "X509 CRL":
+		crl, err := x509.ParseRevocationList(block.Bytes)
+		if err != nil {
+			return err
+		}
+		d.crls = append(d.crls, crl)
 
 	case "EC PARAMETERS":
 		params, err := codec.ParseECParameters(block.Bytes)
