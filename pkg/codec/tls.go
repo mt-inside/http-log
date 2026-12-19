@@ -59,24 +59,33 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func ParsePublicKey(key []byte) (crypto.PublicKey, error) {
-	var err error
-
-	var block *pem.Block
-	if block, _ = pem.Decode(key); block == nil {
+// ParsePublicKey parses the first PEM block of bytes as a public key; see ParsePublicKeyBlock.
+func ParsePublicKey(bytes []byte) (crypto.PublicKey, error) {
+	block, _ := pem.Decode(bytes)
+	if block == nil {
 		return nil, errors.New("file does not contain PEM-encoded data")
 	}
+	return ParsePublicKeyBlock(block)
+}
 
-	var parsedKey any
-	if parsedKey, err = x509.ParsePKIXPublicKey(block.Bytes); err != nil {
-		if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
-			parsedKey = cert.PublicKey
-		} else {
+// ParsePublicKeyBlock parses block as a public key, by its type: PKCS#1 ("RSA PUBLIC KEY"), a certificate's key ("CERTIFICATE"), or PKIX ("PUBLIC KEY", and any other type).
+func ParsePublicKeyBlock(block *pem.Block) (crypto.PublicKey, error) {
+	switch block.Type {
+	case "RSA PUBLIC KEY":
+		key, err := x509.ParsePKCS1PublicKey(block.Bytes)
+		if err != nil {
+			return nil, err // Not a typed nil
+		}
+		return key, nil
+	case "CERTIFICATE":
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
 			return nil, err
 		}
+		return cert.PublicKey, nil
+	default:
+		return x509.ParsePKIXPublicKey(block.Bytes)
 	}
-
-	return parsedKey, nil
 }
 
 // PrivateKey is the method every stdlib private key type has (see crypto.PrivateKey).

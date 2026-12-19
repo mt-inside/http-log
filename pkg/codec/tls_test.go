@@ -16,6 +16,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -159,6 +161,63 @@ func TestParseCertificateAndRequest(t *testing.T) {
 		}
 		if csr, err := ParseCertificateRequest(test.input); err == nil {
 			t.Errorf("ParseCertificateRequest %s: want error, got %v", test.name, csr)
+		}
+	}
+}
+
+// fixture reads a file from testdata (see testdata/gen.sh)
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	bytes, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes
+}
+
+func TestParsePublicKey(t *testing.T) {
+	rsaPKIX := must(ParsePublicKey(fixture(t, "rsa-public-key-pkix.pem")))
+	leaf := must(ParseCertificate(fixture(t, "leaf.pem")))
+
+	tests := []struct {
+		name  string
+		input []byte
+		want  crypto.PublicKey // nil means just check it parses
+	}{
+		{"PKCS#1 RSA", fixture(t, "rsa-public-key-pkcs1.pem"), rsaPKIX},
+		{"certificate", fixture(t, "leaf.pem"), leaf.PublicKey},
+		{"PKIX ML-DSA", fixture(t, "mldsa44-public-key.pem"), nil},
+		{"PKIX DSA", fixture(t, "dsa-public-key.pem"), nil},
+	}
+	for _, test := range tests {
+		got, err := ParsePublicKey(test.input)
+		if err != nil {
+			t.Errorf("%s: %v", test.name, err)
+			continue
+		}
+		if test.want != nil && !got.(publicKeyEqualer).Equal(test.want) {
+			t.Errorf("%s: key doesn't match", test.name)
+		}
+	}
+}
+
+func TestParsePublicKeyErrors(t *testing.T) {
+	block := func(typ string) []byte { return pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: []byte{0}}) }
+	tests := []struct {
+		name    string
+		input   []byte
+		wantErr string
+	}{
+		{"not PEM", []byte("not pem"), "does not contain PEM-encoded data"},
+		{"malformed PKIX", block("PUBLIC KEY"), "syntax error"},
+		{"malformed PKCS#1", block("RSA PUBLIC KEY"), "syntax error"},
+		{"malformed certificate", block("CERTIFICATE"), "malformed certificate"},
+		{"unsupported algorithm", fixture(t, "ed448-public-key.pem"), "unknown public key algorithm"}, // Not a certificate parsing error
+	}
+	for _, test := range tests {
+		got, err := ParsePublicKey(test.input)
+		if got != nil || err == nil || !strings.Contains(err.Error(), test.wantErr) {
+			t.Errorf("%s: want error containing %q, got %T, %v", test.name, test.wantErr, got, err)
 		}
 	}
 }
