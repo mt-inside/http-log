@@ -107,6 +107,25 @@ func (d *describer) block(block *pem.Block) error {
 		}
 		d.emit(s.Key("private key", key.Public()))
 
+	case "EC PARAMETERS":
+		params, err := codec.ParseECParameters(block.Bytes)
+		if err != nil {
+			return err
+		}
+		d.emit(s.ECParameters(params))
+
+	case "DH PARAMETERS", "X9.42 DH PARAMETERS", "DSA PARAMETERS":
+		parse := map[string]func([]byte) (*codec.DomainParameters, error){
+			"DH PARAMETERS":       codec.ParseDHParameters,
+			"X9.42 DH PARAMETERS": codec.ParseX942DHParameters,
+			"DSA PARAMETERS":      codec.ParseDSAParameters,
+		}[block.Type]
+		params, err := parse(block.Bytes)
+		if err != nil {
+			return err
+		}
+		d.emit(s.DomainParameters(params))
+
 	default:
 		d.emit(s.RenderWarn("Skipping unsupported PEM block type: "+block.Type) + "\n")
 	}

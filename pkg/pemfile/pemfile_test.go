@@ -43,7 +43,13 @@ func TestDescribe(t *testing.T) {
 		{"mldsa44-both.pem", []string{"private key ML-DSA:44"}},
 		{"ed448-public-key.pem", []string{"public key Ed448 (algorithm not supported by Go)", "spki sha256: "}},
 		{"mlkem768-private-key.pem", []string{"private key ML-KEM:768 (algorithm not supported by Go)", "spki sha256: <n/a>"}},
-		{"ec-params-and-key.pem", []string{"private key ECDSA:P-256"}},
+		{"ec-params-and-key.pem", []string{"EC parameters P-256", "private key ECDSA:P-256"}},
+		{"ec-params-secp256k1.pem", []string{"EC parameters secp256k1"}},
+		{"ec-params-explicit.pem", []string{"EC parameters P-256 (explicit)"}},
+		{"dh-params-ffdhe2048.pem", []string{"DH parameters: prime 2048 bits, generator 2"}},
+		{"dh-params-512.pem", []string{"DH parameters: prime 512 bits, generator 2"}},
+		{"dh-params-x942.pem", []string{"DH:X9.42 parameters: prime 2048 bits, subgroup 256 bits"}},
+		{"dsa-params.pem", []string{"DSA parameters: prime 1024 bits, subgroup 224 bits"}},
 	}
 	for _, test := range tests {
 		got, errs := Describe(styler, fixture(t, test.file))
