@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net"
 	"strings"
+
+	"github.com/mt-inside/http-log/pkg/codec"
 )
 
 func ZipHostsPort(hosts []string, port string) (ret []string) {
@@ -31,6 +33,8 @@ func PublicKeyInfo(key crypto.PublicKey) string {
 		return "Ed25519" // Only one size: 256-bit keys
 	case *mldsa.PublicKey:
 		return "ML-DSA:" + strings.TrimPrefix(pubKey.Parameters().String(), "ML-DSA-") // Parameter set, eg 65. Strength is determined by it; private keys are always a 32-byte seed
+	case *codec.DSAPublicKey:
+		return fmt.Sprintf("DSA:%d", pubKey.P.BitLen()) // Prime size, in bits
 	case *ecdh.PublicKey:
 		return fmt.Sprintf("ECDH:%s", pubKey.Curve()) // eg X25519
 	default:

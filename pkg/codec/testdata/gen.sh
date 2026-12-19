@@ -59,6 +59,12 @@ openssl rsa -in "$tmp/rsa.key" -pubout -out rsa-public-key-pkix.pem 2>/dev/null
 openssl gendsa -out "$tmp/dsa.key" dsa-params.pem 2>/dev/null
 openssl pkey -in "$tmp/dsa.key" -traditional -out dsa-private-key.pem
 openssl pkey -in "$tmp/dsa.key" -pubout -out dsa-public-key.pem
+openssl pkey -in "$tmp/dsa.key" -out dsa-private-key-pkcs8.pem
+# Reference DSA fingerprints, from OpenSSL and OpenSSH: SPKI SHA-256, then OpenSSH SHA256
+{
+	openssl pkey -pubin -in dsa-public-key.pem -outform DER | openssl dgst -sha256 -binary | base64
+	ssh-keygen -l -f <(ssh-keygen -i -m PKCS8 -f dsa-public-key.pem) | cut -d' ' -f2
+} >dsa-public-key.fingerprints
 openssl genpkey -algorithm ML-DSA-44 -out mldsa44-both.pem # OpenSSL's default: seed and expanded key
 openssl pkey -in mldsa44-both.pem -provparam ml-dsa.output_formats=seed-only -out mldsa44-seed.pem
 openssl pkey -in mldsa44-both.pem -provparam ml-dsa.output_formats=priv-only -out mldsa44-expanded.pem

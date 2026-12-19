@@ -53,6 +53,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -84,8 +85,18 @@ func ParsePublicKeyBlock(block *pem.Block) (crypto.PublicKey, error) {
 		}
 		return cert.PublicKey, nil
 	default:
+		var info spki
+		if unmarshalAll(block.Bytes, &info) == nil && info.Algorithm.Algorithm.Equal(oidDSA) {
+			return parseDSAPublicKey(info.Algorithm, info.PublicKey)
+		}
 		return x509.ParsePKIXPublicKey(block.Bytes)
 	}
+}
+
+// spki is SubjectPublicKeyInfo (RFC 5280 4.1)
+type spki struct {
+	Algorithm pkix.AlgorithmIdentifier
+	PublicKey asn1.BitString
 }
 
 // PrivateKey is the method every stdlib private key type has (see crypto.PrivateKey).
@@ -108,14 +119,99 @@ func (e *EncryptedPrivateKeyError) Error() string {
 	return "private key is encrypted"
 }
 
-// ParsePrivateKey parses the first PEM block of bytes as a private key, in any of the formats:
-// PKCS#8 ("PRIVATE KEY"), PKCS#1 ("RSA PRIVATE KEY"), SEC1 ("EC PRIVATE KEY"), or OpenSSH ("OPENSSH PRIVATE KEY").
-// Ed25519 keys are returned as ed25519.PrivateKey, whatever the format.
+// ParsePrivateKey parses the first PEM block of bytes as a private key; see ParsePrivateKeyBlock.
 func ParsePrivateKey(bytes []byte) (PrivateKey, error) {
 	block, _ := pem.Decode(bytes)
 	if block == nil {
 		return nil, errors.New("file does not contain PEM-encoded data")
 	}
+	return ParsePrivateKeyBlock(block)
+}
+
+// DSAPublicKey is a DSA public key (FIPS 186-4). DSA keys are parsed here, as crypto/dsa is deprecated (and x/crypto/ssh's DSA support with it).
+type DSAPublicKey struct {
+	P, Q, G *big.Int // Domain parameters
+	Y       *big.Int
+}
+
+// DSAPrivateKey is a DSA private key.
+type DSAPrivateKey struct {
+	DSAPublicKey
+	X *big.Int
+}
+
+func (k *DSAPrivateKey) Public() crypto.PublicKey { return &k.DSAPublicKey }
+
+// dsaParameters is Dss-Parms (RFC 3279 2.3.2)
+type dsaParameters struct{ P, Q, G *big.Int }
+
+var oidDSA = asn1.ObjectIdentifier{1, 2, 840, 10040, 4, 1}
+
+// dsaSPKI is key's DER-encoded SubjectPublicKeyInfo (RFC 3279 2.3.2)
+func dsaSPKI(key *DSAPublicKey) ([]byte, error) {
+	params, err := asn1.Marshal(dsaParameters{key.P, key.Q, key.G})
+	if err != nil {
+		return nil, err
+	}
+	y, err := asn1.Marshal(key.Y)
+	if err != nil {
+		return nil, err
+	}
+	return asn1.Marshal(spki{
+		Algorithm: pkix.AlgorithmIdentifier{Algorithm: oidDSA, Parameters: asn1.RawValue{FullBytes: params}},
+		PublicKey: asn1.BitString{Bytes: y, BitLength: 8 * len(y)},
+	})
+}
+
+// parseDSAPublicKey parses a DSA SubjectPublicKeyInfo's parameters and key
+func parseDSAPublicKey(algo pkix.AlgorithmIdentifier, key asn1.BitString) (*DSAPublicKey, error) {
+	var params dsaParameters
+	if err := unmarshalAll(algo.Parameters.FullBytes, &params); err != nil {
+		return nil, fmt.Errorf("invalid DSA parameters: %w", err)
+	}
+	var y *big.Int
+	if err := unmarshalAll(key.RightAlign(), &y); err != nil {
+		return nil, fmt.Errorf("invalid DSA public key: %w", err)
+	}
+	return &DSAPublicKey{params.P, params.Q, params.G, y}, nil
+}
+
+// parseDSAPKCS8 parses a DSA PKCS#8 private key, deriving the public key
+func parseDSAPKCS8(info pkcs8) (*DSAPrivateKey, error) {
+	var params dsaParameters
+	if err := unmarshalAll(info.Algorithm.Parameters.FullBytes, &params); err != nil {
+		return nil, fmt.Errorf("invalid DSA parameters: %w", err)
+	}
+	var x *big.Int
+	if err := unmarshalAll(info.PrivateKey, &x); err != nil {
+		return nil, fmt.Errorf("invalid DSA private key: %w", err)
+	}
+	if params.P.Sign() <= 0 {
+		return nil, errors.New("invalid DSA parameters: p isn't positive")
+	}
+	y := new(big.Int).Exp(params.G, x, params.P)
+	return &DSAPrivateKey{DSAPublicKey{params.P, params.Q, params.G, y}, x}, nil
+}
+
+// parseOpenSSLDSA parses OpenSSL's DSA private key format ("DSA PRIVATE KEY")
+func parseOpenSSLDSA(der []byte) (*DSAPrivateKey, error) {
+	var k struct {
+		Version       int
+		P, Q, G, Y, X *big.Int
+	}
+	if err := unmarshalAll(der, &k); err != nil {
+		return nil, err
+	}
+	if k.Version != 0 {
+		return nil, fmt.Errorf("unsupported DSA private key version %d", k.Version)
+	}
+	return &DSAPrivateKey{DSAPublicKey{k.P, k.Q, k.G, k.Y}, k.X}, nil
+}
+
+// ParsePrivateKeyBlock parses block as a private key, in any of the formats:
+// PKCS#8 ("PRIVATE KEY"), PKCS#1 ("RSA PRIVATE KEY"), SEC1 ("EC PRIVATE KEY"), OpenSSL's DSA ("DSA PRIVATE KEY"), or OpenSSH ("OPENSSH PRIVATE KEY").
+// Ed25519 keys are returned as ed25519.PrivateKey, whatever the format, and DSA keys as *DSAPrivateKey.
+func ParsePrivateKeyBlock(block *pem.Block) (PrivateKey, error) {
 	// Legacy OpenSSL encryption, of PKCS#1 or SEC1
 	if strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
 		cipher, _, _ := strings.Cut(block.Headers["DEK-Info"], ",")
@@ -133,11 +229,13 @@ func ParsePrivateKey(bytes []byte) (PrivateKey, error) {
 	var err error
 	switch block.Type {
 	case "PRIVATE KEY":
-		key, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+		key, err = parsePKCS8(block.Bytes)
 	case "RSA PRIVATE KEY":
 		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 	case "EC PRIVATE KEY":
 		key, err = x509.ParseECPrivateKey(block.Bytes)
+	case "DSA PRIVATE KEY":
+		key, err = parseOpenSSLDSA(block.Bytes)
 	case "OPENSSH PRIVATE KEY":
 		key, err = ssh.ParseRawPrivateKey(pem.EncodeToMemory(block))
 		if missing, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
@@ -172,6 +270,59 @@ func ParsePrivateKey(bytes []byte) (PrivateKey, error) {
 		return nil, fmt.Errorf("unsupported private key type: %T", key)
 	}
 	return priv, nil
+}
+
+// pkcs8 is PKCS#8's OneAsymmetricKey (RFC 5958 2)
+type pkcs8 struct {
+	Version    int
+	Algorithm  pkix.AlgorithmIdentifier
+	PrivateKey []byte
+	Attributes asn1.RawValue  `asn1:"optional,tag:0"`
+	PublicKey  asn1.BitString `asn1:"optional,tag:1"`
+}
+
+var oidsMLDSA = []asn1.ObjectIdentifier{
+	{2, 16, 840, 1, 101, 3, 4, 3, 17}, // ML-DSA-44
+	{2, 16, 840, 1, 101, 3, 4, 3, 18}, // ML-DSA-65
+	{2, 16, 840, 1, 101, 3, 4, 3, 19}, // ML-DSA-87
+}
+
+// parsePKCS8 is x509.ParsePKCS8PrivateKey, plus DSA keys, and ML-DSA keys holding both the seed and the expanded key (OpenSSL's default), which Go rejects
+func parsePKCS8(der []byte) (any, error) {
+	var info pkcs8
+	if unmarshalAll(der, &info) == nil && info.Algorithm.Algorithm.Equal(oidDSA) {
+		return parseDSAPKCS8(info)
+	}
+	key, err := x509.ParsePKCS8PrivateKey(der)
+	if err == nil {
+		return key, nil
+	}
+	if seedOnly, ok := mldsaSeedOnly(der); ok {
+		return x509.ParsePKCS8PrivateKey(seedOnly)
+	}
+	return nil, err
+}
+
+// mldsaSeedOnly re-encodes an ML-DSA PKCS#8 key that holds both the seed and the expanded key (RFC 9881 6) as seed-only, which Go accepts.
+// The key is derived from the seed; the expanded key isn't checked against it.
+func mldsaSeedOnly(der []byte) ([]byte, bool) {
+	var info pkcs8
+	if unmarshalAll(der, &info) != nil || !slices.ContainsFunc(oidsMLDSA, info.Algorithm.Algorithm.Equal) {
+		return nil, false
+	}
+	var both struct {
+		Seed        []byte
+		ExpandedKey []byte
+	}
+	if unmarshalAll(info.PrivateKey, &both) != nil || len(both.Seed) != mldsa.PrivateKeySize {
+		return nil, false
+	}
+	seedOnly, err := asn1.Marshal(struct {
+		Version    int
+		Algorithm  pkix.AlgorithmIdentifier
+		PrivateKey []byte
+	}{0, info.Algorithm, append([]byte{0x80, mldsa.PrivateKeySize}, both.Seed...)}) // [0] IMPLICIT OCTET STRING
+	return seedOnly, err == nil
 }
 
 var legacyPEMAlgorithms = map[string]string{
@@ -341,7 +492,13 @@ func pkcs8Encryption(der []byte) (string, error) {
 // SPKIFingerprint is the base64 SHA-256 of key's DER-encoded SubjectPublicKeyInfo, ie curl's --pinnedpubkey sha256//<this>.
 // Equivalent to: openssl pkey -pubout -outform DER | openssl dgst -sha256 -binary | base64
 func SPKIFingerprint(key crypto.PublicKey) (string, error) {
-	der, err := x509.MarshalPKIXPublicKey(key)
+	var der []byte
+	var err error
+	if dsaKey, ok := key.(*DSAPublicKey); ok {
+		der, err = dsaSPKI(dsaKey)
+	} else {
+		der, err = x509.MarshalPKIXPublicKey(key)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -352,6 +509,15 @@ func SPKIFingerprint(key crypto.PublicKey) (string, error) {
 // SSHFingerprint is key's OpenSSH SHA256 fingerprint, as printed by ssh-keygen -l.
 // Errors for key types SSH can't represent, eg X25519, ECDSA:P-224. ML-DSA is supported, per draft-sfluhrer-ssh-mldsa.
 func SSHFingerprint(key crypto.PublicKey) (string, error) {
+	if dsaKey, ok := key.(*DSAPublicKey); ok {
+		// ssh-dss wire format (RFC 4253 6.6); x/crypto/ssh's DSA support is deprecated
+		wire := ssh.Marshal(struct {
+			Name       string
+			P, Q, G, Y *big.Int
+		}{"ssh-dss", dsaKey.P, dsaKey.Q, dsaKey.G, dsaKey.Y})
+		sum := sha256.Sum256(wire)
+		return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), nil
+	}
 	sshKey, err := ssh.NewPublicKey(key)
 	if err != nil {
 		return "", err

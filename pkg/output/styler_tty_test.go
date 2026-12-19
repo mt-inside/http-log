@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/logrusorgru/aurora/v4"
+
+	"github.com/mt-inside/http-log/pkg/codec"
 )
 
 func TestUrlPath(t *testing.T) {
@@ -143,6 +145,7 @@ func TestPublicKeyInfo(t *testing.T) {
 		{edPub, "Ed25519"},
 		{mlKey.PublicKey(), "ML-DSA:65"},
 		{xKey.PublicKey(), "ECDH:X25519"},
+		{&codec.DSAPublicKey{P: new(big.Int).Lsh(big.NewInt(1), 1023)}, "DSA:1024"},
 		{"not a key", "<unknown public key type>"},
 	}
 	for _, tc := range tests {

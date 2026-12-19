@@ -280,6 +280,30 @@ func TestParsePrivateKey(t *testing.T) {
 		{"OpenSSH Ed25519", openssh(k.ed25519), k.ed25519},
 	}
 
+	// From OpenSSL, in formats Go can't make
+	dsaPub := must(ParsePublicKey(fixture(t, "dsa-public-key.pem")))
+	mldsaPub := must(ParsePublicKey(fixture(t, "mldsa44-public-key.pem")))
+	fixtures := []struct {
+		name    string
+		input   []byte
+		wantPub crypto.PublicKey
+	}{
+		{"OpenSSL DSA", fixture(t, "dsa-private-key.pem"), dsaPub},
+		{"PKCS#8 DSA", fixture(t, "dsa-private-key-pkcs8.pem"), dsaPub},
+		{"PKCS#8 ML-DSA, seed", fixture(t, "mldsa44-seed.pem"), mldsaPub},
+		{"PKCS#8 ML-DSA, seed and expanded key", fixture(t, "mldsa44-both.pem"), mldsaPub},
+	}
+	for _, test := range fixtures {
+		got, err := ParsePrivateKey(test.input)
+		if err != nil {
+			t.Errorf("%s: %v", test.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(got.Public(), test.wantPub) {
+			t.Errorf("%s: public key doesn't match", test.name)
+		}
+	}
+
 	for _, test := range tests {
 		got, err := ParsePrivateKey(test.input)
 		if err != nil {
@@ -352,9 +376,12 @@ func TestParsePrivateKeyErrors(t *testing.T) {
 		{"unsupported block type", block("CERTIFICATE", nil), nil},
 		{"malformed PKCS#8", block("PRIVATE KEY", nil), nil},
 		{"malformed OpenSSH", block("OPENSSH PRIVATE KEY", nil), nil},
+		{"malformed OpenSSL DSA", block("DSA PRIVATE KEY", nil), nil},
+		{"ML-DSA, expanded key only", fixture(t, "mldsa44-expanded.pem"), nil}, // Can't be turned into a seed
 		{"malformed encrypted PKCS#8", block("ENCRYPTED PRIVATE KEY", nil), nil},
 		{"legacy-encrypted PKCS#1", legacy("RSA PRIVATE KEY"), &encrypted{nil, "RSA", legacyEnc}},
 		{"legacy-encrypted SEC1", legacy("EC PRIVATE KEY"), &encrypted{nil, "ECDSA", legacyEnc}},
+		{"legacy-encrypted DSA", legacy("DSA PRIVATE KEY"), &encrypted{nil, "DSA", legacyEnc}},
 		{"encrypted PKCS#8, PBKDF2", []byte(pkcs8PBKDF2), &encrypted{nil, "", "PKCS#8 PBES2: AES-128-CBC, key from PBKDF2-HMAC-SHA512 (4096 iterations)"}},
 		{"encrypted PKCS#8, scrypt", []byte(pkcs8Scrypt), &encrypted{nil, "", "PKCS#8 PBES2: AES-256-CBC, key from scrypt (N=16384, r=8, p=1)"}},
 		{"encrypted PKCS#8, PKCS#12 PBE", []byte(pkcs8PKCS12), &encrypted{nil, "", "PKCS#8 PKCS#12 PBE: 3DES-CBC (3-key), key from PKCS#12-KDF-SHA1 (2048 iterations)"}},
@@ -427,6 +454,16 @@ func TestKeyFingerprints(t *testing.T) {
 		} else if test.wantSSH && !strings.HasPrefix(sshFP, "SHA256:") {
 			t.Errorf("%s: SSH: want SHA256:..., got %q", test.name, sshFP)
 		}
+	}
+
+	// DSA's are computed here rather than by the stdlib, so are checked against OpenSSL's and OpenSSH's
+	want := strings.Fields(string(fixture(t, "dsa-public-key.fingerprints")))
+	dsaKey := must(ParsePublicKey(fixture(t, "dsa-public-key.pem")))
+	if got, err := SPKIFingerprint(dsaKey); err != nil || got != want[0] {
+		t.Errorf("DSA: SPKI: want %s, got %s, err %v", want[0], got, err)
+	}
+	if got, err := SSHFingerprint(dsaKey); err != nil || got != want[1] {
+		t.Errorf("DSA: SSH: want %s, got %s, err %v", want[1], got, err)
 	}
 }
 
