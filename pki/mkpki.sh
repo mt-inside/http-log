@@ -14,8 +14,10 @@
 #   csr.pem: a CSR signed by that key
 #   openssh-key.pem: the same private key in OpenSSH format
 #   openssh-key-encrypted.pem: the same, protected with passphrase "password" (OpenSSH's own scheme: bcrypt-pbkdf KDF, aes256-ctr by default)
+# out/misc: one of every other kind of object local-cert renders, made by pkg/codec/testdata/gen.sh, which makes its test fixtures (see it for the list):
+#   CRL, PKCS#7, CMS, OpenSSL trusted cert, old PEM labels, EC/DH/DSA parameters, and keys in every format and algorithm, incl ones Go doesn't support
 #
-# ML-DSA needs OpenSSL 3.5+; with older versions those directories are skipped.
+# ML-DSA needs OpenSSL 3.5+; with older versions those directories, and out/misc, are skipped.
 
 set -euo pipefail
 
@@ -257,5 +259,13 @@ ssh-keygen -q -p -P '' -N password -f openssh-key-encrypted.pem >/dev/null
 rm private.pem
 
 popd >/dev/null
+
+# ====
+# Misc
+# ====
+
+if [[ $HAVE_MLDSA == true ]]; then # Also ML-KEM, which comes in the same OpenSSL version
+	OPENSSL=$OPENSSL ../pkg/codec/testdata/gen.sh out/misc
+fi
 
 echo "Wrote $(pwd)/out"

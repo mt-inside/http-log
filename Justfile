@@ -112,7 +112,7 @@ clean:
 	rm -f htto-log
 	rm -f melange.rsa*
 
-# Generate test TLS and JWT PKIs, for each algo, into pki/out/{tls,jwt}/<algo>
+# Generate test TLS and JWT PKIs, for each algo, into pki/out/{tls,jwt}/<algo>; and objects for local-cert into pki/out/{local,misc}
 pki:
 	./pki/mkpki.sh
 
